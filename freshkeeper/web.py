@@ -545,8 +545,16 @@ def make_handler(service: WebService):
                 return self._send_file("index.html")
             if path == "/sw.js":
                 return self._send_file("sw.js")
-            if path.startswith("/assets/"):
+            if path.startswith("/assets/"):  # 向后兼容旧版静态路径
                 return self._send_file(path[len("/assets/"):])
+            if path.startswith("/categories/"):
+                return self._send_file(path.lstrip("/"))
+            static_names = {
+                "style.css", "app.js", "data.js", "local-engine.js",
+                "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png",
+            }
+            if path.startswith("/") and path[1:] in static_names:
+                return self._send_file(path[1:])
 
             body: Dict[str, Any] = {}
             length = int(self.headers.get("Content-Length") or 0)

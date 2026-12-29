@@ -2,7 +2,7 @@
 
 分类体系参考《中国居民膳食指南（2022）》与中国营养学会「食物营养成分查询平台」
 的食物分类，并结合家庭冰箱/采购场景细分。每个分类有且仅有一张专属图片，
-图片文件在 webui/categories/ 下随应用离线分发（HTTP 路径 /assets/categories/）。
+图片文件在 webui/categories/ 下随应用离线分发（HTTP 路径 /categories/）。
 
 图片来源：
 - TheMealDB 食材图（https://www.themealdb.com/），按站点服务条款署名；
@@ -137,7 +137,7 @@ CATEGORY_SLUGS: Dict[str, str] = {
     "饮品": "beverages", "酒类": "alcohol", "零食甜点": "snacks", "其他": "other",
 }
 
-# 分类 -> 图片文件名（相对 webui/assets/categories/），文件名带可读英文 slug
+# 分类 -> 图片文件名（相对 webui/categories/），文件名带可读英文 slug
 CATEGORY_IMAGES: Dict[str, str] = {
     category: f"{index:02d}-{CATEGORY_SLUGS[category]}.{'svg' if source[0] in ('collage', 'twemoji') else 'png'}"
     for index, (category, source) in enumerate(IMAGE_SOURCES.items(), start=1)
@@ -156,7 +156,7 @@ def category_image(category: str) -> str:
 
 def image_url(category: str) -> str:
     """返回前端可访问的相对路径。"""
-    return "assets/categories/" + category_image(category)
+    return "categories/" + category_image(category)
 
 
 def category_group(category: str) -> str:

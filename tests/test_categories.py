@@ -71,7 +71,9 @@ class CategoryCatalogTest(unittest.TestCase):
         self.assertIn("categoryImages", app)
         sw = (WEBUI_DIR / "sw.js").read_text(encoding="utf-8")
         for filename in CATEGORY_IMAGES.values():
-            self.assertIn("/assets/categories/" + filename, sw)
+            self.assertIn("/categories/" + filename, sw)
+        html = (WEBUI_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("/assets/", html, "静态资源路径应同时兼容本地服务与静态托管")
 
         proc = subprocess.run(
             ["node", "-e", "process.stdout.write(JSON.stringify(require('./freshkeeper/webui/data.js').categoryImages))"],

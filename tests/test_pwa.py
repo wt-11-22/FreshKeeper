@@ -10,6 +10,7 @@ import threading
 import unittest
 from pathlib import Path
 
+from freshkeeper.categories import CATEGORY_IMAGES
 from freshkeeper.web import WEBUI_DIR, create_server
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,12 +44,19 @@ class PwaAssetsTest(unittest.TestCase):
         html = body.decode("utf-8")
         for token in (
             "manifest.webmanifest", "apple-touch-icon", "apple-mobile-web-app-capable",
-            "/assets/local-engine.js", "/assets/data.js", "bottom-nav", "mode-switch",
+            "/local-engine.js", "/data.js", "bottom-nav", "mode-switch",
         ):
             self.assertIn(token, html)
+        self.assertNotIn("/assets/", html, "静态资源路径应同时兼容本地服务与静态托管")
+
+    def test_root_and_legacy_asset_paths_both_work(self):
+        sample = next(iter(CATEGORY_IMAGES.values()))
+        for path in ("/style.css", "/assets/style.css", "/categories/" + sample):
+            code, _, _ = self.get(path)
+            self.assertEqual(code, 200, path)
 
     def test_manifest_is_valid(self):
-        code, ctype, body = self.get("/assets/manifest.webmanifest")
+        code, ctype, body = self.get("/manifest.webmanifest")
         self.assertEqual(code, 200)
         self.assertIn("application/manifest+json", ctype)
         manifest = json.loads(body.decode("utf-8"))

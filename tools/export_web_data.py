@@ -99,14 +99,14 @@ def render() -> str:
 def render_sw() -> str:
     """生成 Service Worker，预缓存所有分类图片以保证离线图鉴可用。"""
     images = "\n".join(
-        f'  "/assets/categories/{name}",' for name in CATEGORY_IMAGES.values()
+        f'  "/categories/{name}",' for name in CATEGORY_IMAGES.values()
     )
     return f'''/* FreshKeeper Service Worker：由 tools/export_web_data.py 生成，缓存应用外壳与分类图片 */
-const CACHE = "freshkeeper-shell-v4-{__version__}";
+const CACHE = "freshkeeper-shell-v5-{__version__}";
 const ASSETS = [
-  "/", "/index.html", "/assets/style.css", "/assets/data.js",
-  "/assets/local-engine.js", "/assets/app.js", "/assets/manifest.webmanifest",
-  "/assets/icon-180.png", "/assets/icon-192.png", "/assets/icon-512.png",
+  "/", "/index.html", "/style.css", "/data.js",
+  "/local-engine.js", "/app.js", "/manifest.webmanifest",
+  "/icon-180.png", "/icon-192.png", "/icon-512.png",
 {images}
 ];
 

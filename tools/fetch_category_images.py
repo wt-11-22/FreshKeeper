@@ -6,7 +6,7 @@
 - TheMealDB 食材实拍图 https://www.themealdb.com/images/ingredients/
 - Twemoji 开源矢量图 https://github.com/jdecked/twemoji (CC-BY-4.0)
 
-生成结果写入 freshkeeper/webui/categories/，随 PWA 离线分发（HTTP 路径 /assets/categories/）。
+生成结果写入 freshkeeper/webui/categories/，随 PWA 离线分发（HTTP 路径 /categories/）。
 """
 
 from __future__ import annotations

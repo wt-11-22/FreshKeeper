@@ -13,7 +13,7 @@
   const catImg = (cat, cls = "cat-img") => {
     const file = (window.FK_DATA && window.FK_DATA.categoryImages && window.FK_DATA.categoryImages[cat])
       || "57-other.svg";
-    return `<img class="${cls}" src="/assets/categories/${esc(file)}" alt="${esc(cat || "其他")}" loading="lazy">`;
+    return `<img class="${cls}" src="/categories/${esc(file)}" alt="${esc(cat || "其他")}" loading="lazy">`;
   };
   const catGroups = () => Object.keys((window.FK_DATA && window.FK_DATA.categoryGroups) || {});
   const groupOf = (cat) => (window.FK_DATA && window.FK_DATA.categoryGroup && window.FK_DATA.categoryGroup[cat]) || "其他";
