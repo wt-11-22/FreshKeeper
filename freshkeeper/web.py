@@ -522,6 +522,10 @@ def make_handler(service: WebService):
                 self._send_json(404, {"ok": False, "error": "文件不存在"})
                 return
             ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            if target.suffix == ".webmanifest":
+                ctype = "application/manifest+json"
+            elif target.name == "sw.js":
+                ctype = "application/javascript"
             if ctype.startswith("text/") or ctype == "application/javascript":
                 ctype += "; charset=utf-8"
             raw = target.read_bytes()
@@ -529,6 +533,8 @@ def make_handler(service: WebService):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-cache")
+            if target.name == "sw.js":
+                self.send_header("Service-Worker-Allowed", "/")
             self.end_headers()
             self.wfile.write(raw)
 
@@ -537,6 +543,8 @@ def make_handler(service: WebService):
             path = parsed.path
             if path == "/" or path == "/index.html":
                 return self._send_file("index.html")
+            if path == "/sw.js":
+                return self._send_file("sw.js")
             if path.startswith("/assets/"):
                 return self._send_file(path[len("/assets/"):])
 

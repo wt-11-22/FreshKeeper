@@ -2,8 +2,16 @@
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
 <meta name="theme-color" content="#f6f8f5">
+<meta name="description" content="鲜存管家：离线食材与保质期管理，提醒先吃什么，减少食物浪费。">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="鲜存管家">
+<link rel="manifest" href="/assets/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
 <title>鲜存管家 · FreshKeeper</title>
 <link rel="stylesheet" href="/assets/style.css">
 </head>
@@ -26,13 +34,14 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
 </svg>
 
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 32 32"><path d="M16 3c7 4 10 10 8 17-1.5 5-5 8-8 9-3-1-6.5-4-8-9C6 13 9 7 16 3Z" fill="currentColor" opacity=".18"/><path d="M16 4c0 8-4 13-9 16 4 1 8 0 10-4 1 6 3 9 8 11-2-7-4-12-9-23Z" fill="currentColor"/></svg></div>
-      <div><div class="brand-name">鲜存管家</div><div class="brand-sub">FRESHKEEPER <span id="ver">v0.2.0</span></div></div>
+      <div><div class="brand-name">鲜存管家</div><div class="brand-sub">FRESHKEEPER <span id="ver">v0.3.0</span></div></div>
     </div>
     <nav class="nav" id="nav">
       <button class="nav-item active" data-view="dashboard"><svg class="ic"><use href="#i-home"/></svg><span>总览</span></button>
@@ -56,13 +65,15 @@
     </div>
   </aside>
 
+  <div class="sidebar-scrim" id="sidebar-scrim"></div>
   <div class="main-wrap">
     <header class="topbar">
-      <button class="icon-btn menu-btn" id="menu-toggle" aria-label="菜单"><svg class="ic"><use href="#i-home"/></svg></button>
+      <button class="icon-btn menu-btn" id="menu-toggle" aria-label="菜单"><svg class="ic"><use href="#i-menu"/></svg></button>
       <div class="page-heading"><h1 id="page-title">总览</h1><p id="page-sub">把每一份新鲜，都好好吃掉</p></div>
       <div class="top-actions">
-        <label class="search-box"><svg class="ic"><use href="#i-search"/></svg><input id="global-search" type="search" placeholder="搜索食材…  ( / )" autocomplete="off"></label>
+        <label class="search-box" id="search-box"><svg class="ic"><use href="#i-search"/></svg><input id="global-search" type="search" placeholder="搜索食材…  ( / )" autocomplete="off"><button class="icon-btn search-close" id="search-close" type="button" aria-label="关闭搜索"><svg class="ic"><use href="#i-close"/></svg></button></label>
         <span class="today-chip" id="today-chip"></span>
+        <button class="icon-btn search-toggle" id="search-toggle" aria-label="搜索"><svg class="ic"><use href="#i-search"/></svg></button>
         <button class="btn primary" id="btn-add"><svg class="ic"><use href="#i-plus"/></svg><span>记一笔食材</span></button>
       </div>
     </header>
@@ -125,21 +136,48 @@
   </div>
 </div>
 
+<!-- 手机底部导航 -->
+<nav class="bottom-nav" id="bottom-nav" aria-label="主导航">
+  <button class="bn-item active" data-view="dashboard"><svg class="ic"><use href="#i-home"/></svg><span>总览</span></button>
+  <button class="bn-item" data-view="inventory"><svg class="ic"><use href="#i-box"/></svg><span>库存</span><em id="bn-inv-count">0</em></button>
+  <button class="bn-item" data-view="recipes"><svg class="ic"><use href="#i-chef"/></svg><span>吃什么</span></button>
+  <button class="bn-item" data-view="shopping"><svg class="ic"><use href="#i-cart"/></svg><span>采购</span><em id="bn-shop-count">0</em></button>
+  <button class="bn-item" data-view="insights"><svg class="ic"><use href="#i-chart"/></svg><span>统计</span></button>
+  <button class="bn-item" data-view="presets"><svg class="ic"><use href="#i-book"/></svg><span>速查</span></button>
+</nav>
+
+<!-- 安装到手机提示 -->
+<div class="install-banner" id="install-banner" hidden>
+  <div class="install-mark"><svg viewBox="0 0 32 32"><path d="M16 3c7 4 10 10 8 17-1.5 5-5 8-8 9-3-1-6.5-4-8-9C6 13 9 7 16 3Z" fill="currentColor" opacity=".18"/><path d="M16 4c0 8-4 13-9 16 4 1 8 0 10-4 1 6 3 9 8 11-2-7-4-12-9-23Z" fill="currentColor"/></svg></div>
+  <div class="install-text"><strong>装到手机桌面，像 App 一样用</strong><span id="install-tip">浏览器菜单 → 「添加到主屏幕」，离线也能记食材</span></div>
+  <button class="btn soft sm" id="btn-install">安装</button>
+  <button class="icon-btn" id="btn-install-close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+</div>
+
 <!-- 备份管理 -->
 <div class="modal-backdrop" id="modal-data" hidden>
   <div class="modal small" role="dialog" aria-modal="true">
-    <div class="modal-head"><div><h2>数据与备份</h2><p>所有内容只保存在本机 SQLite 数据库</p></div><button class="icon-btn" data-close><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="modal-head"><div><h2>数据与备份</h2><p id="data-mode-desc">数据只保存在当前设备，不联网、不外传</p></div><button class="icon-btn" data-close><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="mode-switch" id="mode-switch">
+      <button class="mode-opt" data-mode="local"><span>📱</span><div><strong>手机本地模式</strong><small>存在浏览器，离线可用</small></div></button>
+      <button class="mode-opt" data-mode="server"><span>💻</span><div><strong>电脑服务模式</strong><small>存在电脑 SQLite 数据库</small></div></button>
+    </div>
     <div class="data-actions">
-      <button class="data-btn" id="btn-backup"><svg class="ic"><use href="#i-download"/></svg><span><strong>下载 JSON 备份</strong><small>含库存、常备清单与历史流水</small></span></button>
+      <button class="data-btn" id="btn-backup"><svg class="ic"><use href="#i-download"/></svg><span><strong>下载 JSON 备份</strong><small>可在手机与电脑之间互传数据</small></span></button>
       <label class="data-btn" for="file-import"><svg class="ic"><use href="#i-check"/></svg><span><strong>从备份恢复</strong><small>合并导入，不覆盖现有数据</small></span></label>
       <input type="file" id="file-import" accept=".json,application/json" hidden>
       <button class="data-btn" id="btn-demo"><svg class="ic"><use href="#i-spark"/></svg><span><strong>载入示例数据</strong><small>替换当前数据，快速体验图表</small></span></button>
       <button class="data-btn danger" id="btn-reset"><svg class="ic"><use href="#i-trash"/></svg><span><strong>清空全部数据</strong><small>操作不可撤销，建议先备份</small></span></button>
     </div>
+    <div class="install-help"><strong>📲 装到手机桌面</strong>
+      <p id="install-help-text">iPhone：Safari 点「分享」→「添加到主屏幕」；安卓：浏览器菜单 →「安装应用」或「添加到主屏幕」。安装后全屏启动、无需联网。</p>
+    </div>
   </div>
 </div>
 
 <div class="toast-stack" id="toasts"></div>
+<script src="/assets/data.js"></script>
+<script src="/assets/local-engine.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

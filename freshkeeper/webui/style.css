@@ -331,3 +331,131 @@ tr:hover td { background: var(--surface-2); }
   .search-box { display: none; }
   .recipe-grid, .item-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- 手机优先：底部导航、抽屉表单、触摸尺寸 ---------- */
+.bottom-nav, .install-banner, .sidebar-scrim, .search-toggle, .search-close { display: none; }
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.mode-opt {
+  display: flex; align-items: center; gap: 9px; text-align: left; padding: 11px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); transition: .16s;
+}
+.mode-opt.active { border-color: var(--brand); background: var(--brand-soft); }
+.mode-opt > span { font-size: 20px; }
+.mode-opt strong { display: block; font-size: 12px; }
+.mode-opt small { display: block; font-size: 10px; color: var(--muted); }
+.install-help {
+  margin-top: 16px; padding: 12px 14px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; color: var(--muted);
+}
+.install-help strong { color: var(--text); display: block; margin-bottom: 4px; }
+.install-help p { margin: 0; line-height: 1.6; }
+@keyframes sheetup { from { transform: translateY(28px); opacity: .6; } to { transform: none; opacity: 1; } }
+
+@media (max-width: 860px) {
+  html, body { height: auto; min-height: 100%; overscroll-behavior-y: none; }
+  .app { display: block; }
+  .sidebar { padding-top: env(safe-area-inset-top); width: min(300px, 84vw); z-index: 45; }
+  .sidebar-scrim {
+    display: block; position: fixed; inset: 0; background: rgba(12, 24, 18, .42);
+    opacity: 0; pointer-events: none; transition: opacity .22s; z-index: 40;
+  }
+  .sidebar-scrim.show { opacity: 1; pointer-events: auto; }
+  .sidebar.open ~ .sidebar-scrim { opacity: 1; pointer-events: auto; }
+  .topbar {
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px; gap: 8px; min-height: 56px;
+  }
+  .page-heading h1 { font-size: 17px; }
+  .top-actions { margin-left: auto; gap: 4px; }
+  .search-toggle { display: grid; }
+  .search-box {
+    display: none; position: absolute; left: 10px; right: 10px; top: calc(100% + 6px);
+    height: 46px; z-index: 50; box-shadow: var(--shadow-md); padding: 0 6px 0 12px;
+  }
+  .search-box.open { display: flex; }
+  .search-box input { flex: 1; width: auto; font-size: 16px; }
+  .search-close { display: grid; width: 34px; height: 34px; }
+  .btn.primary#btn-add { width: 42px; height: 42px; padding: 0; border-radius: 13px; }
+  .btn.primary#btn-add .ic { width: 20px; height: 20px; }
+  .content { padding: 12px 12px calc(92px + env(safe-area-inset-bottom)); }
+  .section-head { margin-bottom: 12px; }
+  .section-head h2 { font-size: 16px; }
+  .card-head { padding: 14px 15px 10px; }
+  .card-body { padding: 0 15px 15px; }
+  .kpi { padding: 13px 14px; }
+  .kpi-val { font-size: 22px; margin: 6px 0 2px; }
+  .kpi-top { font-size: 11px; }
+  .kpi-icon { width: 24px; height: 24px; }
+  .grid { gap: 11px; }
+  .donut-wrap { flex-direction: column; align-items: stretch; gap: 10px; }
+  .donut-wrap canvas { margin: 0 auto; }
+  .donut-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+  .btn { min-height: 42px; padding: 10px 14px; }
+  .btn.sm { min-height: 38px; padding: 7px 11px; font-size: 12px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .chip { padding: 8px 13px; font-size: 12px; }
+  .select-sm { height: 38px; font-size: 13px; }
+  .item-card { padding: 14px; }
+  .item-foot .btn.sm { min-height: 40px; }
+  .item-foot .icon-btn { width: 40px; height: 40px; }
+  .shop-row { flex-wrap: wrap; gap: 8px 10px; padding: 12px 0; }
+  .shop-row .btn.sm { min-height: 38px; }
+  .shop-check { width: 24px; height: 24px; }
+  .modal-backdrop { padding: 0; align-items: end; }
+  .modal {
+    width: 100%; max-height: 92dvh; border-radius: 22px 22px 0 0;
+    padding: 18px 18px calc(20px + env(safe-area-inset-bottom)); animation: sheetup .22s ease;
+  }
+  .modal.small { width: 100%; }
+  .field input, .field select { height: 46px; font-size: 16px; }
+  .field label { font-size: 12px; }
+  .form-foot { gap: 8px; }
+  .form-foot .btn { flex: 1; }
+  .alert-banner { padding: 11px 13px; font-size: 12px; }
+  .alert-banner .btn { margin-left: 0; }
+
+  .bottom-nav {
+    display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; left: 0; right: 0; bottom: 0;
+    z-index: 35; background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(16px); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 20px rgba(16, 36, 25, .06);
+  }
+  .bn-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-height: 58px; padding: 6px 2px; border: 0; background: transparent;
+    color: var(--faint); font-size: 10px; font-weight: 620; position: relative;
+  }
+  .bn-item .ic { width: 21px; height: 21px; }
+  .bn-item.active { color: var(--brand); }
+  .bn-item.active::before {
+    content: ""; position: absolute; top: 0; width: 24px; height: 3px; border-radius: 0 0 4px 4px; background: var(--brand);
+  }
+  .bn-item em {
+    position: absolute; top: 6px; right: calc(50% - 20px); font-style: normal;
+    font-size: 9px; font-weight: 700; min-width: 15px; height: 15px; padding: 0 3px;
+    border-radius: 8px; background: var(--brand); color: #fff; display: grid; place-items: center;
+  }
+  .install-banner {
+    display: flex; align-items: center; gap: 10px; position: fixed; left: 12px; right: 12px;
+    bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 38; padding: 11px 12px;
+    border-radius: 15px; background: var(--surface); border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-md);
+  }
+  .install-banner[hidden] { display: none; }
+  .install-mark {
+    width: 36px; height: 36px; border-radius: 11px; flex: none; display: grid; place-items: center;
+    background: var(--brand-grad); color: #fff;
+  }
+  .install-mark svg { width: 24px; height: 24px; }
+  .install-text { flex: 1; min-width: 0; }
+  .install-text strong { display: block; font-size: 12px; }
+  .install-text span { display: block; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast-stack { left: 12px; right: 12px; bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .toast { max-width: none; }
+}
+@media (max-width: 420px) {
+  .kpi-val { font-size: 20px; }
+  .donut-stats { grid-template-columns: 1fr; }
+  .bn-item span { font-size: 9px; }
+  .recipe-steps { font-size: 12px; }
+}
+

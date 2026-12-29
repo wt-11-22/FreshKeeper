@@ -26,10 +26,14 @@
     urgent: "紧急 1-2天", soon: "临期 3-7天", fresh: "新鲜",
   };
 
+  const localEngine = window.FK_LOCAL && window.FK_DATA
+    ? new window.FK_LOCAL.LocalEngine() : null;
+
   const state = {
     view: "dashboard",
     data: null,
     presets: [],
+    mode: localStorage.getItem("fk_mode") || "auto", // auto | server | local
     filters: { status: "all", category: "全部", location: "全部", q: "", mode: "card" },
     days: 30,
     insightDays: 30,
@@ -55,7 +59,46 @@
     setTimeout(() => { el.style.opacity = "0"; el.style.transition = ".25s"; setTimeout(() => el.remove(), 260); }, 3200);
   }
 
+  function parseQuery(path) {
+    const q = {};
+    const idx = String(path).indexOf("?");
+    if (idx < 0) return q;
+    for (const [k, v] of new URLSearchParams(path.slice(idx + 1))) {
+      (q[k] ||= []).push(v);
+    }
+    return q;
+  }
+
+  async function detectMode() {
+    if (state.mode === "local" || state.mode === "server" || !localEngine) {
+      if (!localEngine && state.mode === "local") state.mode = "auto";
+      return;
+    }
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1200);
+      const resp = await fetch("/api/state?days=1", { signal: ctrl.signal, cache: "no-store" });
+      clearTimeout(timer);
+      const json = await resp.json();
+      state.mode = (resp.ok && json.ok && json.data && json.data.version) ? "server" : "local";
+    } catch {
+      state.mode = "local";
+    }
+  }
+
+  function setMode(mode) {
+    if (mode !== "local" && mode !== "server") return;
+    state.mode = mode;
+    localStorage.setItem("fk_mode", mode);
+    toast(mode === "local" ? "已切换到手机本地模式，数据存在这台设备" : "已切换到电脑服务模式");
+    closeModals();
+    refresh().catch((err) => toast("切换失败：" + err.message, true));
+  }
+
   async function api(method, path, body) {
+    if (state.mode === "local" && localEngine) {
+      return localEngine.handle(method, path, parseQuery(path), body || {});
+    }
     const opt = { method, headers: {} };
     if (body !== undefined) {
       opt.headers["Content-Type"] = "application/json";
@@ -87,7 +130,7 @@
   // ---------- 图表（高 DPI Canvas 自绘） ----------
   function prepCanvas(canvas, height, fixedWidth = 0) {
     const dpr = window.devicePixelRatio || 1;
-    const width = fixedWidth || Math.max(200, Math.round(canvas.parentElement.clientWidth));
+    const width = fixedWidth || Math.max(120, Math.round(canvas.parentElement.clientWidth));
     canvas.style.height = height + "px";
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -211,6 +254,12 @@
     $("#nav-inv-count").textContent = d.items.length;
     $("#nav-rec-count").textContent = d.suggestions.length;
     $("#nav-shop-count").textContent = d.shopping.length + state.manual.length;
+    $("#bn-inv-count").textContent = d.items.length;
+    $("#bn-shop-count").textContent = d.shopping.length + state.manual.length;
+    $$("#mode-switch .mode-opt").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+    $("#data-mode-desc").textContent = state.mode === "local"
+      ? "数据只保存在这台设备的浏览器里，离线可用，不联网不外传"
+      : "数据只保存在运行 FreshKeeper 的电脑 SQLite 数据库里";
 
     // 冰箱健康度
     const s = d.stats;
@@ -273,7 +322,7 @@
         <span>有 <b>${expired.length}</b> 项已过期、<b>${urgent.length}</b> 项即将到期，今天优先处理它们吧</span>
         <button class="btn sm soft" data-goto="inventory">去处理</button></div>` : ""}
       <div class="section-head"><div><h2>早安，今天冰箱里有什么？</h2>
-        <p>${d.today} · 数据只存在你的电脑里</p></div>
+        <p>${d.today} · ${state.mode === "local" ? "数据只存在这台手机里，离线也能用" : "数据只存在你的电脑里"}</p></div>
         <button class="btn ghost sm" id="btn-data-top">${icon("download")} 数据与备份</button></div>
       <div class="grid kpi-grid">
         <div class="kpi"><div class="kpi-top"><span class="kpi-icon">${icon("box")}</span>在库食材</div>
@@ -592,18 +641,61 @@
   }
 
   function goto(view) {
+    if (!PAGE_META[view]) return;
     state.view = view;
-    $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.view === view));
+    $$(".nav-item, .bn-item").forEach((n) => n.classList.toggle("active", n.dataset.view === view));
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
     $("#page-title").textContent = PAGE_META[view][0];
     $("#page-sub").textContent = PAGE_META[view][1];
     $("#sidebar").classList.remove("open");
+    $("#search-box").classList.remove("open");
     requestAnimationFrame(drawVisibleCharts);
+  }
+
+  let installPrompt = null;
+  function setupPwa() {
+    const banner = $("#install-banner");
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    const dismissed = localStorage.getItem("fk_install_dismiss") === "1";
+    const isPhone = window.matchMedia("(max-width: 860px)").matches;
+    const showBanner = () => { if (!standalone && !dismissed && isPhone) banner.hidden = false; };
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      installPrompt = e;
+      $("#install-tip").textContent = "点「安装」即可添加到桌面，离线也能记食材";
+      $("#btn-install").textContent = "安装";
+      showBanner();
+    });
+    $("#btn-install").addEventListener("click", async () => {
+      if (installPrompt) {
+        installPrompt.prompt();
+        await installPrompt.userChoice.catch(() => {});
+        installPrompt = null;
+        banner.hidden = true;
+      } else {
+        const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+        toast(ios ? "Safari 底部「分享」→「添加到主屏幕」" : "浏览器菜单 →「安装应用」或「添加到主屏幕」");
+      }
+    });
+    $("#btn-install-close").addEventListener("click", () => {
+      banner.hidden = true;
+      localStorage.setItem("fk_install_dismiss", "1");
+    });
+    if (isPhone) setTimeout(showBanner, 2500);
+    if ("serviceWorker" in navigator &&
+        (location.protocol === "https:" || ["127.0.0.1", "localhost"].includes(location.hostname))) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
   }
 
   function bindEvents() {
     $("#nav").addEventListener("click", (e) => {
       const btn = e.target.closest(".nav-item");
+      if (btn) goto(btn.dataset.view);
+    });
+    $("#bottom-nav").addEventListener("click", (e) => {
+      const btn = e.target.closest(".bn-item");
       if (btn) goto(btn.dataset.view);
     });
     $("#theme-toggle").addEventListener("click", () => {
@@ -612,6 +704,21 @@
       applyTheme(); requestAnimationFrame(drawVisibleCharts);
     });
     $("#menu-toggle").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+    $("#sidebar-scrim").addEventListener("click", () => $("#sidebar").classList.remove("open"));
+    $("#search-toggle").addEventListener("click", () => {
+      $("#search-box").classList.add("open");
+      $("#global-search").focus();
+    });
+    $("#search-close").addEventListener("click", () => {
+      $("#search-box").classList.remove("open");
+      $("#global-search").value = "";
+      state.filters.q = "";
+      renderInventory();
+    });
+    $("#mode-switch").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-mode]");
+      if (btn && btn.dataset.mode !== state.mode) setMode(btn.dataset.mode);
+    });
     $("#btn-add").addEventListener("click", () => openAdd());
     $("#btn-data").addEventListener("click", () => openModal("modal-data"));
     $$("[data-close]").forEach((b) => b.addEventListener("click", closeModals));
@@ -824,8 +931,13 @@
     applyTheme();
     try {
       bindEvents();
+      setupPwa();
+      await detectMode();
       await refresh();
       fillSelects();
+      const params = new URLSearchParams(location.search);
+      if (params.get("view") && PAGE_META[params.get("view")]) goto(params.get("view"));
+      if (params.get("new") === "1") openAdd();
     } catch (err) {
       console.error("FreshKeeper init error:", err);
       toast("加载失败：" + err.message, true);
