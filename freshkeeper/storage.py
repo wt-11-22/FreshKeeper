@@ -85,12 +85,16 @@ def _row_to_item(row: sqlite3.Row) -> Item:
 class Storage:
     """管理一个 SQLite 数据库文件（也支持 ':memory:'）。"""
 
-    def __init__(self, db_path: Optional[str | Path] = None):
+    def __init__(
+        self,
+        db_path: Optional[str | Path] = None,
+        check_same_thread: bool = True,
+    ):
         self.db_path = resolve_db_path(db_path)
         if self.db_path != ":memory:":
             parent = Path(self.db_path).parent
             parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.db_path)
+        self.conn = sqlite3.connect(self.db_path, check_same_thread=check_same_thread)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()

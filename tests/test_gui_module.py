@@ -44,6 +44,18 @@ class GuiModuleTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--db", err.getvalue())
 
+    def test_main_help_version_and_bad_args(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(app_main.main(["--help"]), 0)
+            self.assertEqual(app_main.main(["--version"]), 0)
+        self.assertIn("python main.py", out.getvalue())
+        self.assertIn(__version__, out.getvalue())
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(app_main.main(["--unknown-flag"]), 1)
+            self.assertEqual(app_main.main(["--port", "not-a-number"]), 1)
+
     def test_configure_stdio_is_safe_on_stringio(self):
         buf = io.StringIO()
         with redirect_stdout(buf):

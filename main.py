@@ -2,10 +2,14 @@
 """鲜存管家 FreshKeeper 主入口。
 
 用法：
-    python main.py               启动桌面界面
-    python main.py --db x.db     使用指定数据库启动桌面界面
-    python main.py --cli today   命令行查看临期提醒
-    python main.py --cli --help  查看全部命令
+    python main.py                      启动本地 Web 应用并自动打开浏览器（推荐）
+    python main.py --port 9000          指定端口
+    python main.py --no-browser         只启动服务，不自动打开浏览器
+    python main.py --host 0.0.0.0       允许同一局域网的手机访问
+    python main.py --db x.db            使用指定数据库
+    python main.py --gui                启动 Tkinter 桌面窗口（需 Python 带 Tkinter）
+    python main.py --cli today          命令行查看临期提醒
+    python main.py --cli --help         查看全部命令
 """
 
 from __future__ import annotations
@@ -21,21 +25,45 @@ def main(argv=None) -> int:
     if args and args[0] == "--cli":
         from freshkeeper.cli import main as cli_main
         return cli_main(args[1:])
-    if args and args[0] in ("-h", "--help"):
+    if "-h" in args or "--help" in args:
         print(__doc__.strip())
         return 0
-    if args and args[0] in ("-V", "--version"):
+    if "-V" in args or "--version" in args:
         print(f"FreshKeeper {__version__}")
         return 0
+
     db_path = None
-    if "--db" in args:
-        idx = args.index("--db")
-        if idx + 1 >= len(args):
-            print("--db 需要指定数据库路径", file=sys.stderr)
+    host = "127.0.0.1"
+    port = 8765
+    no_browser = False
+    gui_mode = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--db" and i + 1 < len(args):
+            db_path = args[i + 1]; i += 2
+        elif arg == "--host" and i + 1 < len(args):
+            host = args[i + 1]; i += 2
+        elif arg == "--port" and i + 1 < len(args):
+            try:
+                port = int(args[i + 1])
+            except ValueError:
+                print("--port 需要整数端口", file=sys.stderr)
+                return 1
+            i += 2
+        elif arg in ("--no-browser", "--web"):
+            no_browser = no_browser or arg == "--no-browser"; i += 1
+        elif arg == "--gui":
+            gui_mode = True; i += 1
+        else:
+            print(f"未知参数：{arg}，用 --help 查看用法", file=sys.stderr)
             return 1
-        db_path = args[idx + 1]
-    from freshkeeper.gui import run_gui
-    return run_gui(db_path)
+
+    if gui_mode:
+        from freshkeeper.gui import run_gui
+        return run_gui(db_path)
+    from freshkeeper.web import run_web
+    return run_web(db_path, host=host, port=port, open_browser=not no_browser)
 
 
 if __name__ == "__main__":

@@ -1,128 +1,94 @@
 # 鲜存管家 FreshKeeper
 
-> 一款完全离线、零第三方依赖的本地食材与保质期管家：少扔点菜，少花点钱，顺便解决「今天吃什么」。
+> 完全离线、零第三方依赖的家庭食材与保质期管家：少扔点菜、少花点钱，顺便解决「今天吃什么」。现在升级为 **v0.2.0 本地 Web 应用**——浏览器打开，卡片、图表、一键操作，手机也能用。
 
-中国家庭每年因食材过期浪费掉的食物相当可观，很多时候只是**忘了冰箱里还有半棵青菜**。FreshKeeper 把这件小事做简单：记下买了什么、什么时候到期，它会在到期前提醒你，并直接给出**优先消耗临期食材**的家常菜做法。
+很多食材不是舍不得买，是**忘了冰箱里还有半棵青菜**。FreshKeeper 把这件小事做简单：记下买了什么、什么时候到期，它按紧急度提醒你，直接推荐**优先消耗临期食材**的家常菜，还能一键做菜扣减库存、一键把买回来的东西入库。
 
-[English](#english) · [功能](#功能) · [快速开始](#快速开始) · [命令行](#命令行) · [隐私](#数据隐私)
+[English](#english) · [功能亮点](#功能亮点) · [快速开始](#快速开始) · [界面导览](#界面导览) · [命令行](#命令行) · [数据隐私](#数据隐私)
 
 ## 为什么做这个
 
-- **不联网、不注册、不上传**：所有数据只存在你自己电脑的一个 SQLite 文件里。
-- **零依赖**：只需要 Python 3.10+ 标准库，不用 `pip install` 任何东西；桌面界面用自带 Tkinter。
-- **给全家人用**：既有桌面窗口（双击列表可编辑，状态用颜色区分），也有命令行，长辈用窗口、自己用脚本都行。
-- **真的能帮上忙**：不是单纯的备忘录，而是会按「快过期的先吃掉」排菜谱、按常备量自动生成采购清单、按月算浪费金额。
+- **高级且好用**：现代响应式 Web 界面，深浅主题、高 DPI 原生 Canvas 图表、卡片与表格双视图、Toast 提示、键盘快捷键，不用装任何前端框架或包
+- **不联网、不注册、不上传**：所有数据只存在你自己电脑的一个 SQLite 文件里，页面资源也全部内置
+- **零依赖**：只需要 Python 3.10+ 标准库，不用 `pip install` 任何东西
+- **给全家人用**：电脑浏览器直接打开；同一 Wi-Fi 下手机也能访问；长辈和小孩都看得懂的红/橙/黄/绿状态
+- **真的能帮上忙**：不是备忘录，而是会按「快过期的先吃掉」排菜谱、自动算常备缺口、统计浪费金额的贴心工具
 
-## 功能
+## 功能亮点
 
-| 功能 | 说明 |
+| 模块 | v0.2.0 能力 |
 |---|---|
-| 保质期智能建议 | 内置 80+ 常见食材的默认保质期与存放位置，录入名称即自动带出，也可随时手改 |
-| 保质期分级 | 已过期 / 今天到期 / 紧急(1-2天) / 临期(3-7天) / 新鲜，自动按紧急程度排序 |
-| 今日提醒 | 列出过期与临期食材、所在位置、剩余天数与估值金额 |
-| 今天吃什么 | 内置 26 道离线家常菜谱，优先推荐能用掉临期食材、且材料最齐的做法 |
-| 采购清单 | 维护「常备清单」（如鸡蛋 ≥ 6 个），库存不足自动生成缺口清单，并提醒先别囤临期同类 |
-| 消耗与浪费统计 | 支持部分消耗（金额按比例折算），统计近 N 天消耗/浪费金额、浪费占比与最容易浪费的分类 |
-| 备份恢复 | 一键导出 JSON 完整备份或 CSV 表格，可随时导入恢复 |
-| 双界面 | Tkinter 桌面窗口 + 完整命令行，共用同一个本地数据库 |
+| 📊 **可视化总览** | 冰箱健康度评分、在库数/库存估值/待处理/浪费率四张指标卡、保质期分布环形图、近 14 天消耗与浪费面积趋势图、今日推荐与最该先吃清单 |
+| 🧺 **智能库存** | 卡片 / 表格双视图，关键词搜索 + 状态/分类/位置多维筛选；80+ 食材保质期预设，输入名称自动带出天数与存放位置；吃掉 / 丢弃支持部分数量与原因 |
+| 🍳 **今天吃什么** | 26 道离线家常菜谱按「优先用掉临期食材 + 材料最齐」排序，显示匹配度、快吃提醒与缺料；**「做了这道菜」一键按比例扣减库存**，**「缺料加采购」一键进清单** |
+| 🛒 **采购闭环** | 常备清单自动生成缺口，临期同类提醒别重复囤；手动加临时采购项；勾选后**「买入库」一键入库**并自动套用保质期，形成「发现缺口 → 买 → 入库」闭环 |
+| 📈 **统计洞察** | 7 / 30 / 90 天切换，消耗与浪费金额趋势、最易浪费分类排行、库存价值分布、完整流水表 |
+| 📖 **保质期速查** | 80+ 常见食材的家庭存放参考，搜索即查，点一下直接用来记账 |
+| 💾 **数据与主题** | 深浅主题切换（记忆偏好）、JSON 完整备份与合并恢复、示例数据一键载入、清空数据、快捷键（`N` 新增 / `/` 搜索 / `1-6` 切页 / `Esc` 关闭） |
 
 ## 快速开始
 
 需要 **Python 3.10+**（无需安装任何第三方包）：
 
 ```bash
-# 启动桌面界面
+# 启动本地 Web 应用，自动打开浏览器（推荐）
 python main.py
 
-# 只输入名称也能自动带出保质期与存放位置
-python main.py --cli add --name 牛奶 --qty 2 --unit 盒 --price 12
-
-# 先写入一组示例数据体验一下
+# 想直接看图表和推荐？在页面左下角点「数据与备份」→「载入示例数据」
+# 或者命令行写入示例数据
 python main.py --cli demo
-
-# 看看今天该吃什么
-python main.py --cli suggest
 ```
 
-也可以先试一次完整流程（不会污染真实数据，因为用了内存数据库）：
+启动后终端会显示 `http://127.0.0.1:8765`。**只监听本机回环地址**，外部网络无法访问，按 `Ctrl+C` 停止。
 
 ```bash
-python main.py --cli demo
-python main.py --cli today
-python main.py --cli shopping
-python main.py --cli stats
+# 换端口 / 不自动开浏览器 / 指定数据库
+python main.py --port 9000 --no-browser --db my_kitchen.db
+
+# 同一 Wi-Fi 下用手机访问（打印本机局域网地址，仅在可信网络开启）
+python main.py --host 0.0.0.0
+
+# 旧版 Tkinter 桌面窗口仍可使用（需 Python 自带 tkinter）
+python main.py --gui
 ```
 
-示例输出：
+## 界面导览
 
-```text
-今日提醒（2026-12-29，未来 7 天内到期）
-  即将到期 5 项，优先吃掉：
-    - [紧急(1-2天)] 青菜 1把（还剩 1 天，保鲜抽屉，约 4.00 元）
-    - [紧急(1-2天)] 米饭 2份（还剩 2 天，冷藏，约 6.00 元）
-    - [紧急(1-2天)] 西红柿 3个（还剩 2 天，冷藏，约 8.50 元）
-
-今天吃什么（优先消耗临期食材）
-  1. 番茄鸡蛋面（约 15 分钟）
-     已有：西红柿、鸡蛋、面条
-     优先消耗：西红柿(2天)
-     做法：番茄炒出汁加水煮开，下面条和打散的蛋花，撒葱花。
-```
+- **总览**：一眼看到冰箱健康度、几样要赶紧吃、钱花在哪、浪费是否变少
+- **我的库存**：按到期时间从急到新鲜排列，双击卡片即可编辑；点「吃掉」或「丢弃」可输入部分用量
+- **今天吃什么**：每道菜显示「100% 材料齐备 / 还缺什么」与做法；点「做了这道菜」自动扣减所用食材（**会自动跳过已过期食材**，不会让你误吃）
+- **采购清单**：常备不足自动生成缺口；买回来点「买入库」，填下价格就完成入库
+- **数据统计**：按 7 / 30 / 90 天看趋势与浪费排行，帮朋友圈里最会过日子的人省钱
+- **保质期速查**：不确定牛奶能放几天、青菜怎么存？搜一下就有参考
 
 ## 命令行
 
+所有核心功能同样支持命令行，与 Web 界面共用同一个数据库：
+
 ```bash
-# 添加食材（保质期 5 天，总价 12 元）
-python main.py --cli add --name 牛奶 --category 乳品 --qty 2 --unit 盒 --days 5 --price 12
-
-# 直接指定到期日
-python main.py --cli add --name 鸡蛋 --qty 10 --unit 个 --expires 2027-01-15 --location 冷藏 --price 15
-
-# 查看库存 / 临期提醒 / 菜谱建议
+python main.py --cli add --name 牛奶 --qty 2 --unit 盒 --price 12   # 只填名字也能自动带出保质期
+python main.py --cli add --name 鸡蛋 --qty 10 --unit 个 --expires 2027-01-15
 python main.py --cli list
 python main.py --cli today --within 3
 python main.py --cli suggest --limit 5
-
-# 标记消耗（支持部分消耗）或浪费
-python main.py --cli use 1 --qty 1
-python main.py --cli use 2 --wasted --reason 发霉
-
-# 常备清单与采购清单
+python main.py --cli use 1 --qty 1                 # 部分消耗
+python main.py --cli use 2 --wasted --reason 发霉   # 标记浪费
 python main.py --cli staples add --name 鸡蛋 --min-qty 6 --unit 个
-python main.py --cli staples list
 python main.py --cli shopping --extra 纸巾 洗洁精
-
-# 统计与备份
 python main.py --cli stats --days 30
 python main.py --cli export --format json --output backup.json
-python main.py --cli export --format csv
-python main.py --cli import --file backup.json        # 合并导入
-python main.py --cli import --file backup.json --replace  # 覆盖导入
-
-# 查看全部命令
+python main.py --cli import --file backup.json
 python main.py --cli --help
 ```
 
 数据库默认保存在 `~/.freshkeeper/freshkeeper.db`，可通过环境变量 `FRESHKEEPER_DB` 或 `--db` 指定其他位置。
 
-## 桌面界面
-
-`python main.py` 打开窗口后：
-
-- 上方按钮可添加、编辑、标记消耗/浪费、删除、刷新；**双击任意一行直接编辑**
-- 添加时输入食材名称会自动带出建议的保质期与存放位置（如输入「牛奶」→ 7 天 / 冷藏）
-- 支持按关键词搜索与按分类筛选；标记消耗/浪费时可输入**部分数量**
-- 列表颜色：红色已过期、橙色今天/紧急、黄色临期、绿色新鲜
-- 下方五个页签分别是「今日提醒」「今天吃什么」「采购清单」「统计」「常备清单」，随库存变化自动更新；常备清单页签可直接增删常备项
-- 可用 `python main.py --db 自定义路径.db` 指定数据库位置
-
-> 若当前 Python 未包含 Tkinter，程序会提示改用命令行模式，其余功能不受影响。
-
 ## 数据隐私
 
-- **完全本地运行**：不发起任何网络请求，没有账号、没有遥测、没有云同步。
-- 数据库文件就在你自己的电脑上，可以随时用 `export` 导出、用任意 SQLite 工具查看或删除。
-- 建议定期 `export --format json` 留一份备份，换电脑时 `import` 即可恢复。
+- **完全本地运行**：Web 服务默认只绑定 `127.0.0.1`，不向任何外部服务器发请求，没有账号、遥测或云同步。
+- **页面离线**：HTML / CSS / JS / 图标 / Canvas 图表全部内置于本仓库，无 CDN、无外部字体。
+- 数据库就是普通 SQLite 文件，可随时导出 JSON 备份、用任意工具查看或彻底删除。
+- 若使用 `--host 0.0.0.0` 开放局域网访问，请仅在家庭等可信网络中使用（Web 服务本身无登录鉴权）。
 
 ## 开发与测试
 
@@ -131,11 +97,11 @@ python -m compileall -q .
 python -m unittest discover -s tests -v
 ```
 
-GitHub Actions 会在 Windows + Python 3.10 / 3.11 / 3.12 / 3.13 上自动执行语法检查与 69 项单元测试。核心逻辑（模型、存储、保质期、菜谱、采购、统计、预设、CLI）均与 GUI 解耦，测试无需安装 Tkinter 或任何外部依赖。
+GitHub Actions 在 Windows + Python 3.10 / 3.11 / 3.12 / 3.13 上执行语法检查、前端 JS 语法检查与 **75 项单元测试**（含 Web API 端到端测试），无需安装任何外部依赖。
 
 ## 参与贡献
 
-欢迎提 Issue 或 PR，详见 [CONTRIBUTING.md](CONTRIBUTING.md)：可以补充菜谱与食材保质期预设、增加按位置/类别的可视化统计、做多语言界面，或改进桌面交互。
+欢迎提 Issue 或 PR，详见 [CONTRIBUTING.md](CONTRIBUTING.md)：可以补充菜谱与食材保质期预设、增加新的可视化图表、做多语言界面，或改进移动端交互。
 
 ## License
 
@@ -147,13 +113,13 @@ GitHub Actions 会在 Windows + Python 3.10 / 3.11 / 3.12 / 3.13 上自动执行
 
 ## English
 
-**FreshKeeper** is an offline, zero-dependency pantry & expiry tracker for families. Log what you bought and when it expires; it flags items approaching expiry, suggests home-cooked recipes that use up expiring ingredients first, builds a shopping list from your staples, and tracks food waste — all stored in a local SQLite file with a Tkinter GUI and a full CLI.
+**FreshKeeper** is an offline, zero-dependency pantry & expiry tracker for families. v0.2.0 introduces a modern **local Web app** (browser-based, responsive, dark/light themes, Canvas charts, one-click cooking and restocking) while keeping the full CLI and optional Tkinter desktop window. It flags expiring items, suggests recipes that use them first, generates a shopping list from your staples, and visualizes food waste — all stored in a local SQLite file.
 
 ```bash
-python main.py                # desktop GUI
+python main.py                # start local Web app at http://127.0.0.1:8765
 python main.py --cli demo     # load sample data
 python main.py --cli suggest  # what to cook today
 python -m unittest discover -s tests -v
 ```
 
-No network access, no accounts, no third-party packages. Licensed under MIT.
+No network requests, no accounts, no third-party packages, no CDN. Licensed under MIT.
