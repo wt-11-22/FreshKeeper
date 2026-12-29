@@ -17,6 +17,7 @@ def make_item(
     today=None,
     consumed_at=None,
     waste_reason="",
+    note="",
 ) -> Item:
     today = today or date(2026, 12, 29)
     purchased = purchased_at or today - timedelta(days=3)
@@ -29,6 +30,7 @@ def make_item(
         expires_at=today + timedelta(days=days_left),
         location=location,
         price=price,
+        note=note,
         consumed_at=consumed_at,
         waste_reason=waste_reason,
     ).normalize()

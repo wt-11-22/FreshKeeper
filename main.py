@@ -3,6 +3,7 @@
 
 用法：
     python main.py               启动桌面界面
+    python main.py --db x.db     使用指定数据库启动桌面界面
     python main.py --cli today   命令行查看临期提醒
     python main.py --cli --help  查看全部命令
 """
@@ -26,8 +27,15 @@ def main(argv=None) -> int:
     if args and args[0] in ("-V", "--version"):
         print(f"FreshKeeper {__version__}")
         return 0
+    db_path = None
+    if "--db" in args:
+        idx = args.index("--db")
+        if idx + 1 >= len(args):
+            print("--db 需要指定数据库路径", file=sys.stderr)
+            return 1
+        db_path = args[idx + 1]
     from freshkeeper.gui import run_gui
-    return run_gui()
+    return run_gui(db_path)
 
 
 if __name__ == "__main__":

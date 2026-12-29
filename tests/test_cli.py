@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
 from pathlib import Path
 
 import main as app_main
@@ -46,6 +47,25 @@ class CliTests(unittest.TestCase):
         code, _, err = self.run_cli(["use", "999"])
         self.assertEqual(code, 1)
         self.assertIn("找不到", err)
+
+    def test_add_auto_applies_preset_and_explicit_override(self):
+        code, out, _ = self.run_cli(["add", "--name", "有机牛奶", "--qty", "2", "--unit", "盒"])
+        self.assertEqual(code, 0)
+        self.assertIn("按「牛奶」建议", out)
+        item = self.store.list_items()[0]
+        self.assertEqual(item.category, "乳品")
+        self.assertEqual(item.location, "冷藏")
+        self.assertEqual(item.days_left(date.today()), 7)
+
+        code, out, _ = self.run_cli([
+            "add", "--name", "牛奶", "--days", "3", "--location", "常温", "--category", "其他",
+        ])
+        self.assertEqual(code, 0)
+        self.assertNotIn("建议", out)
+        second = [i for i in self.store.list_items() if i.name == "牛奶"][-1]
+        self.assertEqual(second.days_left(date.today()), 3)
+        self.assertEqual(second.location, "常温")
+        self.assertEqual(second.category, "其他")
 
     def test_today_suggest_shopping_stats(self):
         self.run_cli(["demo"])

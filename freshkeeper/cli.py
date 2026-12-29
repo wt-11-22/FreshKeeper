@@ -10,6 +10,7 @@ from typing import List, Optional
 from . import __version__, configure_stdio
 from .expiry import format_alerts, status_of
 from .models import CATEGORIES, LOCATIONS, Item, Staple, parse_date
+from .presets import describe, suggest as suggest_preset
 from .recipes import format_suggestions, suggest_recipes
 from .shopping import build_shopping_list, format_shopping_list
 from .stats import compute_stats, format_stats
@@ -27,13 +28,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_add = sub.add_parser("add", help="添加食材")
     p_add.add_argument("--name", required=True, help="食材名称")
-    p_add.add_argument("--category", default="其他", choices=CATEGORIES)
+    p_add.add_argument("--category", default=None, choices=CATEGORIES, help="分类（省略时按食材自动判断）")
     p_add.add_argument("--qty", type=float, default=1.0, help="数量")
     p_add.add_argument("--unit", default="份", help="单位，如 个/袋/斤")
-    p_add.add_argument("--days", type=int, default=7, help="从购买日起的保质期天数")
+    p_add.add_argument("--days", type=int, default=None, help="保质期天数（省略时按食材自动建议）")
     p_add.add_argument("--expires", help="直接指定到期日 YYYY-MM-DD")
     p_add.add_argument("--purchased", help="购买日期 YYYY-MM-DD（默认今天）")
-    p_add.add_argument("--location", default="冷藏", choices=LOCATIONS)
+    p_add.add_argument("--location", default=None, choices=LOCATIONS, help="存放位置（省略时自动建议）")
     p_add.add_argument("--price", type=float, default=0.0, help="本次购买总价（元）")
     p_add.add_argument("--note", default="")
 
@@ -159,21 +160,26 @@ def main(argv: Optional[List[str]] = None, storage: Optional[Storage] = None) ->
     try:
         if args.command == "add":
             purchased = parse_date(args.purchased) if args.purchased else today
+            preset = suggest_preset(args.name, args.category)
+            shelf_days = args.days if args.days is not None else (
+                None if args.expires else preset.shelf_life_days
+            )
             item = Item(
                 name=args.name,
-                category=args.category,
+                category=args.category or preset.category,
                 quantity=args.qty,
                 unit=args.unit,
                 purchased_at=purchased,
                 expires_at=parse_date(args.expires) if args.expires else None,
-                shelf_life_days=args.days if not args.expires else None,
-                location=args.location,
+                shelf_life_days=shelf_days,
+                location=args.location or preset.location,
                 price=args.price,
                 note=args.note,
             ).normalize()
             saved = store.add(item)
             store.log_add_event(saved, today)
-            print(f"已添加：#{saved.id} {saved.name}，到期日 {saved.expires_at.isoformat()}")
+            auto_hint = f"（{describe(preset)}）" if args.days is None and not args.expires else ""
+            print(f"已添加：#{saved.id} {saved.name}，到期日 {saved.expires_at.isoformat()}{auto_hint}")
             return 0
 
         if args.command == "list":
