@@ -14,16 +14,29 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from freshkeeper import __version__  # noqa: E402
+from freshkeeper.categories import (  # noqa: E402
+    CATEGORY_GROUPS,
+    CATEGORY_IMAGES,
+    CATEGORY_SLUGS,
+    category_group,
+    validate_catalog,
+)
 from freshkeeper.models import CATEGORIES, LOCATIONS  # noqa: E402
 from freshkeeper.presets import CATEGORY_DEFAULTS, DATA as PRESET_DATA  # noqa: E402
 from freshkeeper.recipes import RECIPES  # noqa: E402
 
 
 def payload() -> dict:
+    validate_catalog()
     return {
         "version": __version__,
         "categories": list(CATEGORIES),
         "locations": list(LOCATIONS),
+        "categoryGroups": {g: list(cats) for g, cats in CATEGORY_GROUPS},
+        "categoryGroup": {c: category_group(c) for c in CATEGORIES},
+        "categoryImages": dict(CATEGORY_IMAGES),
+        "categorySlugs": dict(CATEGORY_SLUGS),
+        "imageCredit": "分类图片来源：TheMealDB · Twemoji（CC-BY-4.0）",
         "presetData": {k: list(v) for k, v in PRESET_DATA.items()},
         "categoryDefaults": {k: list(v) for k, v in CATEGORY_DEFAULTS.items()},
         "recipes": [
@@ -83,15 +96,78 @@ def render() -> str:
     )
 
 
+def render_sw() -> str:
+    """生成 Service Worker，预缓存所有分类图片以保证离线图鉴可用。"""
+    images = "\n".join(
+        f'  "/assets/categories/{name}",' for name in CATEGORY_IMAGES.values()
+    )
+    return f'''/* FreshKeeper Service Worker：由 tools/export_web_data.py 生成，缓存应用外壳与分类图片 */
+const CACHE = "freshkeeper-shell-v4-{__version__}";
+const ASSETS = [
+  "/", "/index.html", "/assets/style.css", "/assets/data.js",
+  "/assets/local-engine.js", "/assets/app.js", "/assets/manifest.webmanifest",
+  "/assets/icon-180.png", "/assets/icon-192.png", "/assets/icon-512.png",
+{images}
+];
+
+self.addEventListener("install", (event) => {{
+  event.waitUntil((async () => {{
+    const cache = await caches.open(CACHE);
+    await Promise.allSettled(ASSETS.map((url) => cache.add(url)));
+    await self.skipWaiting();
+  }})());
+}});
+
+self.addEventListener("activate", (event) => {{
+  event.waitUntil((async () => {{
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  }})());
+}});
+
+self.addEventListener("fetch", (event) => {{
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  // 服务端 API 始终直连，保证电脑模式下的数据实时性
+  if (url.pathname.startsWith("/api/")) return;
+
+  event.respondWith((async () => {{
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(req, {{ ignoreSearch: true }});
+    const network = fetch(req).then((resp) => {{
+      if (resp.ok) cache.put(req, resp.clone());
+      return resp;
+    }}).catch(() => null);
+    if (hit) {{
+      // 缓存优先，后台静默更新
+      event.waitUntil(network);
+      return hit;
+    }}
+    const resp = await network;
+    if (resp) return resp;
+    if (req.mode === "navigate") return cache.match("/index.html");
+    return new Response("离线资源不可用", {{ status: 503 }});
+  }})());
+}});
+'''
+
+
 def main() -> int:
     target = ROOT / "freshkeeper" / "webui" / "data.js"
+    sw_target = ROOT / "freshkeeper" / "webui" / "sw.js"
     text = render()
+    sw_text = render_sw()
     if "--check" in sys.argv:
-        ok = target.is_file() and target.read_text(encoding="utf-8") == text
-        print("data.js in sync:" , ok)
+        ok = (target.is_file() and target.read_text(encoding="utf-8") == text
+              and sw_target.is_file() and sw_target.read_text(encoding="utf-8") == sw_text)
+        print("data.js & sw.js in sync:", ok)
         return 0 if ok else 1
     target.write_text(text, encoding="utf-8")
-    print("wrote", target, len(text), "bytes")
+    sw_target.write_text(sw_text, encoding="utf-8")
+    print("wrote", target, len(text), "bytes;", sw_target, len(sw_text), "bytes")
     return 0
 
 

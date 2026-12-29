@@ -45,16 +45,17 @@ python main.py
 
 ## 功能亮点
 
-| 模块 | v0.3.0 能力 |
+| 模块 | v0.4.0 能力 |
 |---|---|
 | 📱 **手机优先界面** | 底部六宫格导航、大按钮抽屉表单、搜索浮层、悬浮「+」新增、安装引导、深浅主题、安全区与刘海屏适配 |
+| 🖼️ **食物图鉴** | 57 个食物分类分属 8 大类，**每个分类配一张一一对应的真实食材图片**（随应用离线缓存）；点图鉴卡片直接筛选该分类库存，或从速查页查看对应食材 |
 | 📊 **可视化总览** | 冰箱健康度评分、在库数/库存估值/待处理/浪费率四张指标卡、保质期分布环形图、近 14 天消耗与浪费面积趋势图、今日推荐与最该先吃清单 |
-| 🧺 **智能库存** | 卡片 / 表格双视图，关键词搜索 + 状态/分类/位置多维筛选；80+ 食材保质期预设，输入名称自动带出天数与存放位置；吃掉 / 丢弃支持部分数量与原因 |
+| 🧺 **智能库存** | 卡片 / 表格双视图，关键词搜索 + 状态/分类/位置多维筛选；334 种食材保质期预设，输入名称自动带出天数、存放位置与细分类别；吃掉 / 丢弃支持部分数量与原因 |
 | 🍳 **今天吃什么** | 26 道离线家常菜谱按「优先用掉临期食材 + 材料最齐」排序，显示匹配度、快吃提醒与缺料；**「做了这道菜」一键按比例扣减库存**，**「缺料加采购」一键进清单** |
 | 🛒 **采购闭环** | 常备清单自动生成缺口，临期同类提醒别重复囤；手动加临时采购项；勾选后**「买入库」一键入库**并自动套用保质期 |
 | 📈 **统计洞察** | 7 / 30 / 90 天切换，消耗与浪费金额趋势、最易浪费分类排行、库存价值分布、完整流水表 |
-| 📖 **保质期速查** | 80+ 常见食材的家庭存放参考，搜索即查，点一下直接用来记账 |
-| 💾 **双模式与备份** | 「手机本地 / 电脑服务」一键切换；JSON 完整备份与合并恢复，双端互传数据；示例数据一键载入、清空数据、键盘快捷键（`N` / `/` / `1-6` / `Esc`） |
+| 📖 **保质期速查** | 334 种常见食材的家庭存放参考，按 8 大类与细分类别筛选，搜索即查，点一下直接用来记账 |
+| 💾 **双模式与备份** | 「手机本地 / 电脑服务」一键切换；JSON 完整备份与合并恢复，双端互传数据；示例数据一键载入、清空数据、键盘快捷键（`N` / `/` / `1-7` / `Esc`） |
 
 ## 双端切换与数据互传
 
@@ -87,6 +88,7 @@ python main.py --gui           # 旧版 Tkinter 桌面窗口（需 Python 自带
 - **今天吃什么**：每道菜显示「100% 材料齐备 / 还缺什么」与做法；点「做了这道菜」自动扣减所用食材（**会自动跳过已过期食材**，不会让你误吃）
 - **采购清单**：常备不足自动生成缺口；买回来点「买入库」，填下价格就完成入库
 - **数据统计**：按 7 / 30 / 90 天看趋势与浪费排行，帮朋友圈里最会过日子的人省钱
+- **食物图鉴**：57 个分类、8 个大类的图片速览，每张图片严格对应它自己的分类，点开即筛库存
 - **保质期速查**：不确定牛奶能放几天、青菜怎么存？搜一下就有参考
 
 ## 命令行
@@ -126,7 +128,15 @@ node --check freshkeeper/webui/app.js
 node tests/webui_engine.test.js           # 手机离线引擎逻辑测试
 ```
 
-图标可用 `python tools/make_icons.py` 重新生成，前端数据可用 `python tools/export_web_data.py` 重新同步。GitHub Actions 在 Windows + Python 3.10 / 3.11 / 3.12 / 3.13 上执行全部检查，**82 项 Python 单元测试 + 9 项离线引擎测试**，零外部依赖。
+图标可用 `python tools/make_icons.py` 重新生成，前端数据与 Service Worker 缓存清单可用 `python tools/export_web_data.py` 重新同步；分类图片与一一对应映射由 `freshkeeper/categories.py` 定义、`python tools/fetch_category_images.py` 生成（仅开发时需要联网）。GitHub Actions 在 Windows + Python 3.10 / 3.11 / 3.12 / 3.13 上执行全部检查，**86 项 Python 单元测试 + 9 项离线引擎测试**，零外部依赖。
+
+### 分类图片来源与署名
+
+分类体系参考《中国居民膳食指南（2022）》与中国营养学会「食物营养成分查询平台」。图片均为本地文件，随应用离线分发：
+
+- 绝大多数分类使用 [TheMealDB](https://www.themealdb.com/) 的公开食材实拍图，按其 [服务条款](https://www.themealdb.com/terms_of_use.php) 保留来源署名；大类使用多张食材图拼合的专属组合图
+- 「瓜果类」「其他」使用 [Twemoji](https://github.com/jdecked/twemoji) 开源矢量图（CC-BY-4.0，Twemoji Contributors）
+- 详见 `freshkeeper/webui/categories/ATTRIBUTION.txt`；`tests/test_categories.py` 会校验每个分类与图片文件严格一一对应、无缺失无多余
 
 ## 参与贡献
 
@@ -142,7 +152,7 @@ node tests/webui_engine.test.js           # 手机离线引擎逻辑测试
 
 ## English
 
-**FreshKeeper** is an offline, zero-dependency pantry & expiry tracker for families. v0.3.0 is **phone-first**: installable as a PWA (Add to Home Screen) with a bottom tab bar, touch-friendly sheets, and a full browser-side offline engine — so it works with no computer running and no internet connection. It flags expiring items, suggests recipes that use them first, generates a shopping list from your staples, and visualizes food waste. Computer and phone share the same algorithms and can exchange data via JSON backup.
+**FreshKeeper** is an offline, zero-dependency pantry & expiry tracker for families. v0.4.0 is **phone-first** and visual: installable as a PWA (Add to Home Screen) with a bottom tab bar, touch-friendly sheets, a full browser-side offline engine, and a 57-category food atlas where every category has its own matching locally bundled food image. It flags expiring items, suggests recipes that use them first, generates a shopping list from your staples, and visualizes food waste. Computer and phone share the same algorithms and can exchange data via JSON backup.
 
 ```bash
 python main.py                # local Web app at http://127.0.0.1:8765

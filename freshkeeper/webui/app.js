@@ -9,17 +9,24 @@
     expired: "#dc5b5b", today: "#e29622", urgent: "#ef9a3d",
     soon: "#e9be4c", fresh: "#278765", consume: "#278765", waste: "#dc5b5b", add: "#5b9bd5",
   };
-  const CAT_EMOJI = {
-    "蔬菜": "🥬", "水果": "🍎", "肉蛋": "🥚", "乳品": "🥛", "水产": "🦐",
-    "主食": "🍚", "豆制品": "🧈", "调味": "🧄", "冷冻": "🧊", "其他": "🧺",
+  // 分类 -> 专属实拍图片，严格一一对应（由 data.js 从 Python 分类目录导出）
+  const catImg = (cat, cls = "cat-img") => {
+    const file = (window.FK_DATA && window.FK_DATA.categoryImages && window.FK_DATA.categoryImages[cat])
+      || "57-other.svg";
+    return `<img class="${cls}" src="/assets/categories/${esc(file)}" alt="${esc(cat || "其他")}" loading="lazy">`;
   };
+  const catGroups = () => Object.keys((window.FK_DATA && window.FK_DATA.categoryGroups) || {});
+  const groupOf = (cat) => (window.FK_DATA && window.FK_DATA.categoryGroup && window.FK_DATA.categoryGroup[cat]) || "其他";
+  const credit = () => (window.FK_DATA && window.FK_DATA.imageCredit) || "分类图片来源：TheMealDB · Twemoji";
+
   const PAGE_META = {
     dashboard: ["总览", "把每一份新鲜，都好好吃掉"],
     inventory: ["我的库存", "按紧急度排序，先看快过期的"],
     recipes: ["今天吃什么", "优先帮你消耗临期食材"],
     shopping: ["采购清单", "缺什么、买什么，不重复囤货"],
     insights: ["数据统计", "看清消耗与浪费，慢慢省下钱"],
-    presets: ["保质期速查", "80+ 常见食材的家庭存放参考"],
+    presets: ["保质期速查", "240+ 常见食材的家庭存放参考"],
+    atlas: ["食物图鉴", "57 个分类，每张图片都对应它自己"],
   };
   const STATUS_LABEL = {
     all: "全部", expired: "已过期", today: "今天到期",
@@ -42,6 +49,10 @@
     editingId: null,
     useTarget: null,
     purchaseTarget: null,
+    atlasGroup: "全部",
+    atlasQuery: "",
+    presetGroup: "全部",
+    presetCat: "全部",
   };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -279,6 +290,7 @@
     renderShopping();
     renderInsights();
     renderPresets();
+    renderAtlas();
     requestAnimationFrame(drawVisibleCharts);
   }
 
@@ -413,7 +425,7 @@
     } else if (f.mode === "card") {
       body = `<div class="item-grid">${list.map((i) => `
         <div class="item-card" style="--sc:${colorOf(i.status_key)}">
-          <div class="item-top"><div class="cat-icon">${CAT_EMOJI[i.category] || "🧺"}</div>
+          <div class="item-top"><div class="cat-icon">${catImg(i.category)}</div>
             <div><h3 class="item-name">${esc(i.name)}</h3><div class="item-meta">${esc(i.category)} · ${esc(i.location)}${i.note ? " · " + esc(i.note) : ""}</div></div>
             <span class="item-status pill ${i.status_key}"><i class="dot"></i>${leftText(i)}</span></div>
           <div class="item-qty"><strong>${Number(i.quantity).toFixed(Number(i.quantity) % 1 ? 1 : 0)}</strong><span>${esc(i.unit)}</span>
@@ -422,7 +434,7 @@
           ${itemActions(i)}</div>`).join("")}</div>`;
     } else {
       body = `<div class="table-wrap"><table><thead><tr><th>食材</th><th>分类</th><th>数量</th><th>存放</th><th>到期日</th><th>状态</th><th>估值</th><th></th></tr></thead><tbody>
-        ${list.map((i) => `<tr><td><b>${esc(i.name)}</b></td><td>${CAT_EMOJI[i.category] || "🧺"} ${esc(i.category)}</td>
+        ${list.map((i) => `<tr><td><b>${esc(i.name)}</b></td><td><span class="cat-cell">${catImg(i.category, "cat-img xs")} ${esc(i.category)}</span></td>
           <td class="num">${qty(i.quantity, i.unit)}</td><td>${esc(i.location)}</td><td class="num">${esc(i.expires_at)}</td>
           <td><span class="pill ${i.status_key}">${esc(i.status)}</span></td><td class="num">${money(i.price)}</td>
           <td><div class="row-actions"><button class="btn soft sm" data-use="${i.id}" data-wasted="0">吃掉</button>
@@ -485,7 +497,7 @@
               ${rows.map((e, idx) => {
                 const key = `${e.name}|${e.manual ? "m" : "s"}`;
                 return `<div class="shop-row"><input type="checkbox" class="shop-check" data-shop="${esc(key)}">
-                  <span class="cat-icon" style="width:30px;height:30px;font-size:15px">${CAT_EMOJI[e.category] || "🛒"}</span>
+                  <span class="cat-icon" style="width:30px;height:30px">${catImg(e.category)}</span>
                   <div><div class="shop-name">${esc(e.name)}</div><div class="shop-reason">${esc(e.reason)}</div></div>
                   <span class="shop-qty">${qty(e.needed, e.unit)}</span>
                   <button class="btn soft sm" data-buy="${esc(e.name)}" data-buy-qty="${e.needed}" data-buy-unit="${esc(e.unit)}" data-cat="${esc(e.category)}">买入库</button>
@@ -498,7 +510,7 @@
           </div></div>
         <div class="card"><div class="card-head"><div><h3>常备清单</h3><div class="sub">低于设定数量会自动进入采购清单</div></div></div>
           <div class="card-body">${d.staples.length ? d.staples.map((s) => `
-            <div class="staple-row"><span>${CAT_EMOJI[s.category] || "🧺"}</span><b>${esc(s.name)}</b>
+            <div class="staple-row"><span class="cat-cell">${catImg(s.category, "cat-img xs")}</span><b>${esc(s.name)}</b>
               <span class="shop-reason">≥ ${qty(s.min_quantity, s.unit)}</span>
               <button class="icon-btn" data-rm-staple="${esc(s.name)}" title="移除">${icon("trash")}</button></div>`).join("")
             : `<p class="shop-reason">还没有常备项，在下面添加吧</p>`}
@@ -542,20 +554,60 @@
 
   function renderPresets() {
     const q = (state.presetQuery || "").trim().toLowerCase();
+    const groups = ["全部", ...catGroups()];
+    if (!groups.includes(state.presetGroup)) state.presetGroup = "全部";
+    const groupCats = state.presetGroup === "全部"
+      ? state.data.categories
+      : ((window.FK_DATA.categoryGroups || {})[state.presetGroup] || []);
     const rows = state.presets.filter((p) =>
       (!q || p.name.toLowerCase().includes(q)) &&
       (state.presetCat === "全部" || p.category === state.presetCat)
     );
     $("#view-presets").innerHTML = `
-      <div class="section-head"><div><h2>常见食材保质期速查</h2><p>${state.presets.length} 种食材的家庭存放经验值 · 实际请以包装标注为准</p></div></div>
+      <div class="section-head"><div><h2>常见食材保质期速查</h2><p>${state.presets.length} 种食材的家庭存放经验值 · 实际请以包装标注为准</p></div>
+        <button class="btn ghost sm" data-goto="atlas">${icon("spark")} 浏览食物图鉴</button></div>
       <div class="filter-bar"><input class="select-sm" id="preset-search" style="flex:1;max-width:280px;height:36px" placeholder="搜食材，如 牛奶、青菜…" value="${esc(state.presetQuery || "")}">
-        <div class="chips">${["全部", ...state.data.categories].map((c) => `<button class="chip ${(state.presetCat || "全部") === c ? "active" : ""}" data-preset-cat="${c}">${c}</button>`).join("")}</div></div>
+        <select class="select-sm" data-preset-select><option value="全部">全部分类</option>${groupCats.map((c) => `<option value="${esc(c)}" ${state.presetCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="chips" style="margin-bottom:12px">${groups.map((g) => `<button class="chip ${state.presetGroup === g ? "active" : ""}" data-preset-group="${esc(g)}">${esc(g)}</button>`).join("")}</div>
       <div class="item-grid">${rows.map((p) => `
         <div class="item-card" style="--sc:${COLORS.fresh};padding:14px 16px"><div class="item-top">
-          <div class="cat-icon" style="width:36px;height:36px;font-size:18px">${CAT_EMOJI[p.category] || "🧺"}</div>
+          <div class="cat-icon" style="width:36px;height:36px">${catImg(p.category)}</div>
           <div><h3 class="item-name">${esc(p.name)}</h3><div class="item-meta">${esc(p.category)} · ${esc(p.location)}</div></div>
           <span class="pill fresh">约 ${p.days} 天</span></div>
-          <div class="item-foot" style="margin-top:10px"><button class="btn soft sm" data-preset-use="${esc(p.name)}">用它记一笔</button></div></div>`).join("") || `<div class="empty"><span class="emoji">🔍</span><h3>没查到这个食材</h3><p>仍然可以直接添加，手动填保质期即可</p></div>`}</div>`;
+          <div class="item-foot" style="margin-top:10px"><button class="btn soft sm" data-preset-use="${esc(p.name)}">用它记一笔</button></div></div>`).join("") || `<div class="empty"><span class="emoji">🔍</span><h3>没查到这个食材</h3><p>仍然可以直接添加，手动填保质期即可</p></div>`}</div>
+      <p class="credit-line">${esc(credit())}</p>`;
+  }
+
+  function renderAtlas() {
+    const groups = window.FK_DATA && window.FK_DATA.categoryGroups ? window.FK_DATA.categoryGroups : {};
+    const images = (window.FK_DATA && window.FK_DATA.categoryImages) || {};
+    const q = (state.atlasQuery || "").trim().toLowerCase();
+    const stockByCat = {};
+    state.data.items.forEach((i) => { stockByCat[i.category] = (stockByCat[i.category] || 0) + 1; });
+    const presetByCat = {};
+    state.presets.forEach((p) => { presetByCat[p.category] = (presetByCat[p.category] || 0) + 1; });
+    const visibleGroups = Object.keys(groups).filter((g) => state.atlasGroup === "全部" || g === state.atlasGroup);
+    const totalCats = Object.keys(images).length;
+
+    const cardsHtml = visibleGroups.map((g) => {
+      const list = groups[g].filter((c) => !q || c.toLowerCase().includes(q) || groupOf(c).toLowerCase().includes(q));
+      if (!list.length) return "";
+      return `<div class="atlas-group"><div class="atlas-group-head"><h3>${esc(g)}</h3><span>${list.length} 个分类</span></div>
+        <div class="atlas-grid">${list.map((c) => `
+          <button class="atlas-card" data-atlas-cat="${esc(c)}" title="查看「${esc(c)}」的库存">
+            <div class="atlas-img">${catImg(c)}</div>
+            <div class="atlas-name">${esc(c)}</div>
+            <div class="atlas-meta"><span>在库 ${stockByCat[c] || 0}</span><span>预设 ${presetByCat[c] || 0}</span></div>
+          </button>`).join("")}</div></div>`;
+    }).join("");
+
+    $("#view-atlas").innerHTML = `
+      <div class="section-head"><div><h2>食物图鉴 · ${totalCats} 个分类</h2><p>每张图片与分类一一对应；点开即可筛选该分类库存或查看保质期</p></div>
+        <button class="btn ghost sm" data-goto="presets">${icon("book")} 食材保质期速查</button></div>
+      <div class="filter-bar"><input class="select-sm" id="atlas-search" style="flex:1;max-width:300px;height:36px" placeholder="搜索分类，如 叶菜、浆果、贝类…" value="${esc(state.atlasQuery || "")}">
+        <div class="chips">${["全部", ...Object.keys(groups)].map((g) => `<button class="chip ${state.atlasGroup === g ? "active" : ""}" data-atlas-group="${esc(g)}">${esc(g)}</button>`).join("")}</div></div>
+      ${cardsHtml || `<div class="empty"><span class="emoji">🔍</span><h3>没有这个分类</h3><p>换个关键词看看</p></div>`}
+      <p class="credit-line">${esc(credit())}</p>`;
   }
 
   // ---------- 弹窗与交互 ----------
@@ -747,7 +799,24 @@
         state.days = state.insightDays;
         await refresh(); return goto("insights");
       }
-      if (d.presetCat !== undefined) { state.presetCat = d.presetCat; return renderPresets(); }
+      if (d.presetGroup !== undefined) {
+        state.presetGroup = d.presetGroup;
+        state.presetCat = "全部";
+        return renderPresets();
+      }
+      if (d.atlasGroup !== undefined) { state.atlasGroup = d.atlasGroup; return renderAtlas(); }
+      if (d.atlasPreset) {
+        state.presetGroup = groupOf(d.atlasPreset);
+        state.presetCat = d.atlasPreset;
+        return goto("presets");
+      }
+      if (d.atlasCat !== undefined) {
+        state.filters.category = d.atlasCat;
+        state.filters.status = "all";
+        state.filters.q = "";
+        goto("inventory");
+        return renderInventory();
+      }
       if (d.presetUse) { closeModals(); return openAdd(d.presetUse); }
       if (d.edit) return openEdit(Number(d.edit));
       if (d.use) return openUse(Number(d.use), d.wasted === "1");
@@ -817,6 +886,11 @@
       if (el.dataset.filter && (el.tagName === "SELECT")) {
         state.filters[el.dataset.filter] = el.value; renderInventory();
       }
+      if (el.dataset.presetSelect !== undefined) {
+        state.presetCat = el.value;
+        if (el.value !== "全部") state.presetGroup = groupOf(el.value);
+        renderPresets();
+      }
     });
     $("#content").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -839,6 +913,7 @@
     });
     $("#content").addEventListener("input", (e) => {
       if (e.target.id === "preset-search") { state.presetQuery = e.target.value; renderPresets(); const inp = $("#preset-search"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      if (e.target.id === "atlas-search") { state.atlasQuery = e.target.value; renderAtlas(); const inp = $("#atlas-search"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
     });
 
     // 表单提交
@@ -921,8 +996,8 @@
       if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
       if (e.key === "n" || e.key === "N") { e.preventDefault(); openAdd(); }
       if (e.key === "/") { e.preventDefault(); goto("inventory"); $("#global-search").focus(); }
-      const idx = "123456".indexOf(e.key);
-      if (idx >= 0) goto(["dashboard", "inventory", "recipes", "shopping", "insights", "presets"][idx]);
+      const idx = "4873265".indexOf(e.key);
+      if (idx >= 0) goto(["dashboard", "inventory", "recipes", "shopping", "insights", "presets", "atlas"][idx]);
     });
     window.addEventListener("resize", () => requestAnimationFrame(drawVisibleCharts));
   }

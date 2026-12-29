@@ -41,7 +41,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 32 32"><path d="M16 3c7 4 10 10 8 17-1.5 5-5 8-8 9-3-1-6.5-4-8-9C6 13 9 7 16 3Z" fill="currentColor" opacity=".18"/><path d="M16 4c0 8-4 13-9 16 4 1 8 0 10-4 1 6 3 9 8 11-2-7-4-12-9-23Z" fill="currentColor"/></svg></div>
-      <div><div class="brand-name">鲜存管家</div><div class="brand-sub">FRESHKEEPER <span id="ver">v0.3.0</span></div></div>
+      <div><div class="brand-name">鲜存管家</div><div class="brand-sub">FRESHKEEPER <span id="ver">v0.4.0</span></div></div>
     </div>
     <nav class="nav" id="nav">
       <button class="nav-item active" data-view="dashboard"><svg class="ic"><use href="#i-home"/></svg><span>总览</span></button>
@@ -49,6 +49,7 @@
       <button class="nav-item" data-view="recipes"><svg class="ic"><use href="#i-chef"/></svg><span>今天吃什么</span><em class="nav-badge accent" id="nav-rec-count">0</em></button>
       <button class="nav-item" data-view="shopping"><svg class="ic"><use href="#i-cart"/></svg><span>采购清单</span><em class="nav-badge" id="nav-shop-count">0</em></button>
       <button class="nav-item" data-view="insights"><svg class="ic"><use href="#i-chart"/></svg><span>数据统计</span></button>
+      <button class="nav-item" data-view="atlas"><svg class="ic"><use href="#i-spark"/></svg><span>食物图鉴</span><em class="nav-badge accent">57</em></button>
       <button class="nav-item" data-view="presets"><svg class="ic"><use href="#i-book"/></svg><span>保质期速查</span></button>
     </nav>
     <div class="sidebar-foot">
@@ -85,6 +86,7 @@
       <section class="view" id="view-shopping"></section>
       <section class="view" id="view-insights"></section>
       <section class="view" id="view-presets"></section>
+      <section class="view" id="view-atlas"></section>
     </main>
   </div>
 </div>
@@ -143,7 +145,7 @@
   <button class="bn-item" data-view="recipes"><svg class="ic"><use href="#i-chef"/></svg><span>吃什么</span></button>
   <button class="bn-item" data-view="shopping"><svg class="ic"><use href="#i-cart"/></svg><span>采购</span><em id="bn-shop-count">0</em></button>
   <button class="bn-item" data-view="insights"><svg class="ic"><use href="#i-chart"/></svg><span>统计</span></button>
-  <button class="bn-item" data-view="presets"><svg class="ic"><use href="#i-book"/></svg><span>速查</span></button>
+  <button class="bn-item" data-view="atlas"><svg class="ic"><use href="#i-spark"/></svg><span>图鉴</span></button>
 </nav>
 
 <!-- 安装到手机提示 -->

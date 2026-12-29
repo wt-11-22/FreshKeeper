@@ -6,10 +6,10 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Optional
 
-CATEGORIES = (
-    "蔬菜", "水果", "肉蛋", "乳品", "水产",
-    "主食", "豆制品", "调味", "冷冻", "其他",
-)
+from .categories import all_categories
+
+# 57 个食物分类（含原有 10 个大类，向后兼容旧数据），图鉴与图片一一对应
+CATEGORIES = all_categories()
 LOCATIONS = ("冷藏", "冷冻", "常温", "保鲜抽屉", "干货柜")
 
 

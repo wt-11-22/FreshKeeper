@@ -1,0 +1,13 @@
+食物分类图片来源与署名
+========================
+
+1. 大部分分类图片来自 TheMealDB 的公开食材图库：
+   https://www.themealdb.com/
+   依据 TheMealDB Terms of Use（https://www.themealdb.com/terms_of_use.php），
+   保留来源署名，不做二次售卖；组合图仅将多张食材图排版拼合。
+
+2. 少数无对应实拍的分类（西瓜、购物篮）使用 Twemoji 开源矢量图：
+   https://github.com/jdecked/twemoji （CC-BY-4.0，Twemoji Contributors）
+
+3. 每个分类在 freshkeeper/categories.py 中登记唯一图片文件，
+   由 tools/fetch_category_images.py 生成；请勿手工替换或错配。
