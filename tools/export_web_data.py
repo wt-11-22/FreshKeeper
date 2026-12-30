@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from freshkeeper import __version__  # noqa: E402
+from freshkeeper.aliases import ALIASES, ALT_INITIALS, CHAR_INITIALS  # noqa: E402
 from freshkeeper.categories import (  # noqa: E402
     CATEGORY_GROUPS,
     CATEGORY_IMAGES,
@@ -22,7 +23,10 @@ from freshkeeper.categories import (  # noqa: E402
     validate_catalog,
 )
 from freshkeeper.models import CATEGORIES, LOCATIONS  # noqa: E402
-from freshkeeper.presets import CATEGORY_DEFAULTS, DATA as PRESET_DATA  # noqa: E402
+from freshkeeper.presets import (  # noqa: E402
+    CATEGORY_DEFAULTS, DATA as PRESET_DATA,
+    OPENED_CATEGORY_DEFAULTS, OPENED_DATA,
+)
 from freshkeeper.recipes import RECIPES  # noqa: E402
 
 
@@ -39,6 +43,11 @@ def payload() -> dict:
         "imageCredit": "分类图片来源：TheMealDB · Twemoji（CC-BY-4.0）",
         "presetData": {k: list(v) for k, v in PRESET_DATA.items()},
         "categoryDefaults": {k: list(v) for k, v in CATEGORY_DEFAULTS.items()},
+        "openedData": {k: v for k, v in OPENED_DATA.items()},
+        "openedCategoryDefaults": {k: v for k, v in OPENED_CATEGORY_DEFAULTS.items()},
+        "aliases": {k: list(v) for k, v in ALIASES.items()},
+        "charInitials": dict(CHAR_INITIALS),
+        "altInitials": dict(ALT_INITIALS),
         "recipes": [
             {
                 "name": r.name,
@@ -102,7 +111,7 @@ def render_sw() -> str:
         f'  "/categories/{name}",' for name in CATEGORY_IMAGES.values()
     )
     return f'''/* FreshKeeper Service Worker：由 tools/export_web_data.py 生成，缓存应用外壳与分类图片 */
-const CACHE = "freshkeeper-shell-v5-{__version__}";
+const CACHE = "freshkeeper-shell-v6-{__version__}";
 const ASSETS = [
   "/", "/index.html", "/style.css", "/data.js",
   "/local-engine.js", "/app.js", "/manifest.webmanifest",

@@ -15,7 +15,8 @@ from .models import Item, Staple
 DEFAULT_DB = Path.home() / ".freshkeeper" / "freshkeeper.db"
 CSV_FIELDS = (
     "name", "category", "quantity", "unit", "purchased_at",
-    "expires_at", "location", "price", "note",
+    "expires_at", "shelf_life_days", "opened_at", "opened_shelf_life_days",
+    "opened_expires_at", "location", "price", "note",
 )
 
 SCHEMA = """
@@ -27,6 +28,10 @@ CREATE TABLE IF NOT EXISTS items (
     unit TEXT NOT NULL,
     purchased_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
+    shelf_life_days INTEGER,
+    opened_at TEXT,
+    opened_shelf_life_days INTEGER,
+    opened_expires_at TEXT,
     location TEXT NOT NULL,
     price REAL NOT NULL,
     note TEXT NOT NULL DEFAULT '',
@@ -74,6 +79,10 @@ def _row_to_item(row: sqlite3.Row) -> Item:
         unit=row["unit"],
         purchased_at=date.fromisoformat(row["purchased_at"]),
         expires_at=date.fromisoformat(row["expires_at"]) if row["expires_at"] else None,
+        shelf_life_days=row["shelf_life_days"] if "shelf_life_days" in row.keys() else None,
+        opened_at=date.fromisoformat(row["opened_at"]) if row["opened_at"] else None,
+        opened_shelf_life_days=row["opened_shelf_life_days"] if "opened_shelf_life_days" in row.keys() else None,
+        opened_expires_at=date.fromisoformat(row["opened_expires_at"]) if row["opened_expires_at"] else None,
         location=row["location"],
         price=row["price"],
         note=row["note"],
@@ -97,7 +106,20 @@ class Storage:
         self.conn = sqlite3.connect(self.db_path, check_same_thread=check_same_thread)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self):
+        """为旧版数据库补齐开封后保质期相关列（幂等，不破坏已有数据）。"""
+        cols = {row["name"] for row in self.conn.execute("PRAGMA table_info(items)")}
+        for col, ddl in (
+            ("shelf_life_days", "INTEGER"),
+            ("opened_at", "TEXT"),
+            ("opened_shelf_life_days", "INTEGER"),
+            ("opened_expires_at", "TEXT"),
+        ):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE items ADD COLUMN {col} {ddl}")
 
     def close(self):
         self.conn.close()
@@ -116,12 +138,17 @@ class Storage:
             cur = self.conn.execute(
                 """INSERT INTO items
                    (name, category, quantity, unit, purchased_at, expires_at,
+                    shelf_life_days, opened_at, opened_shelf_life_days, opened_expires_at,
                     location, price, note, consumed_at, waste_reason)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     item.name, item.category, item.quantity, item.unit,
                     item.purchased_at.isoformat(),
                     item.expires_at.isoformat() if item.expires_at else "",
+                    item.shelf_life_days,
+                    item.opened_at.isoformat() if item.opened_at else None,
+                    item.opened_shelf_life_days,
+                    item.opened_expires_at.isoformat() if item.opened_expires_at else None,
                     item.location, item.price, item.note,
                     item.consumed_at.isoformat() if item.consumed_at else None,
                     item.waste_reason,
@@ -174,12 +201,17 @@ class Storage:
         with self.conn:
             self.conn.execute(
                 """UPDATE items SET name=?, category=?, quantity=?, unit=?,
-                   purchased_at=?, expires_at=?, location=?, price=?, note=?,
-                   consumed_at=?, waste_reason=? WHERE id=?""",
+                   purchased_at=?, expires_at=?, shelf_life_days=?, opened_at=?,
+                   opened_shelf_life_days=?, opened_expires_at=?,
+                   location=?, price=?, note=?, consumed_at=?, waste_reason=? WHERE id=?""",
                 (
                     updated.name, updated.category, updated.quantity, updated.unit,
                     updated.purchased_at.isoformat(),
                     updated.expires_at.isoformat() if updated.expires_at else "",
+                    updated.shelf_life_days,
+                    updated.opened_at.isoformat() if updated.opened_at else None,
+                    updated.opened_shelf_life_days,
+                    updated.opened_expires_at.isoformat() if updated.opened_expires_at else None,
                     updated.location, updated.price, updated.note,
                     updated.consumed_at.isoformat() if updated.consumed_at else None,
                     updated.waste_reason, item_id,

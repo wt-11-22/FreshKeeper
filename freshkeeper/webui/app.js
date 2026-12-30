@@ -62,6 +62,48 @@
   const qty = (n, u) => `${Number(n || 0).toFixed(Number(n) % 1 ? 1 : 0)}${u || ""}`;
   const saveManual = () => localStorage.setItem("fk_manual", JSON.stringify(state.manual));
 
+  // 别名与拼音首字母检索（数据与 Python 端 aliases.py 保持一致）
+  const FK = window.FK_DATA || {};
+  const ALIASES = FK.aliases || {};
+  const CHAR_INITIALS = FK.charInitials || {};
+  const ALT_INITIALS = FK.altInitials || {};
+  function canonicalName(name) {
+    const clean = String(name || "").trim();
+    for (const [canonical, list] of Object.entries(ALIASES)) {
+      if (clean === canonical || list.includes(clean)) return canonical;
+    }
+    return clean;
+  }
+  function initialVariants(text) {
+    const chars = Array.from(String(text || "").toLowerCase());
+    const toInit = (c) => CHAR_INITIALS[c] || (c.charCodeAt(0) < 128 && /[a-z0-9]/.test(c) ? c : "");
+    const out = new Set([chars.map(toInit).join("")]);
+    chars.forEach((ch, idx) => {
+      if (ALT_INITIALS[ch]) {
+        const alt = chars.slice(); alt[idx] = ALT_INITIALS[ch];
+        out.add(alt.map(toInit).join(""));
+      }
+    });
+    return [...out].filter(Boolean);
+  }
+  function termsFor(name) {
+    const clean = String(name || "").trim();
+    if (!clean) return [];
+    const base = canonicalName(clean);
+    const raw = new Set([clean.toLowerCase(), base.toLowerCase()]);
+    (ALIASES[base] || []).forEach((a) => raw.add(a.toLowerCase()));
+    const out = new Set(raw);
+    raw.forEach((t) => initialVariants(t).forEach((v) => out.add(v)));
+    return [...out];
+  }
+  function aliasMatches(query, name) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return true;
+    const qv = initialVariants(q);
+    return termsFor(name).some((t) => t.includes(q) || qv.some((v) => t.includes(v)))
+      || String(name || "").toLowerCase().includes(q);
+  }
+
   function toast(msg, err = false) {
     const el = document.createElement("div");
     el.className = "toast" + (err ? " err" : "");
@@ -118,6 +160,10 @@
     const resp = await fetch(path, opt);
     let json;
     try { json = await resp.json(); } catch { throw new Error("服务器返回异常"); }
+    if (resp.status === 401 && json.pair_required) {
+      openModal("modal-pair");
+      throw new Error("需要输入电脑端显示的配对码");
+    }
     if (!json.ok) throw new Error(json.error || "请求失败");
     return json.data;
   }
@@ -130,6 +176,22 @@
     state.data = stateData;
     state.presets = presets;
     renderAll();
+    showBackupBanner(stateData);
+  }
+
+  function showBackupBanner(d) {
+    const banner = $("#backup-banner");
+    if (state.mode !== "local" || !d || localStorage.getItem("fk_backup_dismiss") === "1") {
+      banner.hidden = true;
+      return;
+    }
+    const last = d.last_backup_at;
+    const days = last ? Math.round((new Date(d.today) - new Date(last)) / 86400000) : 999;
+    if (days < 14) { banner.hidden = true; return; }
+    $("#backup-tip").textContent = last
+      ? `上次备份是 ${last}（${days} 天前），浏览器清理缓存可能丢失本地数据`
+      : "浏览器清理缓存可能丢失本地数据，建议下载一份 JSON 备份";
+    banner.hidden = false;
   }
 
   function applyTheme() {
@@ -392,13 +454,14 @@
       if (f.status !== "all" && i.status_key !== f.status) return false;
       if (f.category !== "全部" && i.category !== f.category) return false;
       if (f.location !== "全部" && i.location !== f.location) return false;
-      if (q && !(i.name + i.category + i.location + i.note).toLowerCase().includes(q)) return false;
+      if (q && !aliasMatches(q, i.name) && !(i.category + i.location + i.note).toLowerCase().includes(q)) return false;
       return true;
     });
   }
 
   function itemActions(i) {
     return `<div class="item-foot">
+      ${i.opened_at ? "" : `<button class="btn soft sm" data-open-item="${i.id}">开封</button>`}
       <button class="btn soft sm" data-use="${i.id}" data-wasted="0">吃掉</button>
       <button class="btn danger sm" data-use="${i.id}" data-wasted="1">丢弃</button>
       <button class="icon-btn" title="编辑" data-edit="${i.id}">${icon("edit")}</button>
@@ -426,7 +489,7 @@
       body = `<div class="item-grid">${list.map((i) => `
         <div class="item-card" style="--sc:${colorOf(i.status_key)}">
           <div class="item-top"><div class="cat-icon">${catImg(i.category)}</div>
-            <div><h3 class="item-name">${esc(i.name)}</h3><div class="item-meta">${esc(i.category)} · ${esc(i.location)}${i.note ? " · " + esc(i.note) : ""}</div></div>
+            <div><h3 class="item-name">${esc(i.name)}</h3><div class="item-meta">${esc(i.category)} · ${esc(i.location)}${i.opened_at ? " · 已开封" : ""}${i.note ? " · " + esc(i.note) : ""}</div></div>
             <span class="item-status pill ${i.status_key}"><i class="dot"></i>${leftText(i)}</span></div>
           <div class="item-qty"><strong>${Number(i.quantity).toFixed(Number(i.quantity) % 1 ? 1 : 0)}</strong><span>${esc(i.unit)}</span>
             <em>${money(i.price)}</em></div>
@@ -435,9 +498,10 @@
     } else {
       body = `<div class="table-wrap"><table><thead><tr><th>食材</th><th>分类</th><th>数量</th><th>存放</th><th>到期日</th><th>状态</th><th>估值</th><th></th></tr></thead><tbody>
         ${list.map((i) => `<tr><td><b>${esc(i.name)}</b></td><td><span class="cat-cell">${catImg(i.category, "cat-img xs")} ${esc(i.category)}</span></td>
-          <td class="num">${qty(i.quantity, i.unit)}</td><td>${esc(i.location)}</td><td class="num">${esc(i.expires_at)}</td>
+          <td class="num">${qty(i.quantity, i.unit)}</td><td>${esc(i.location)}${i.opened_at ? " · 已开封" : ""}</td><td class="num">${esc(i.effective_expires_at || i.expires_at)}</td>
           <td><span class="pill ${i.status_key}">${esc(i.status)}</span></td><td class="num">${money(i.price)}</td>
-          <td><div class="row-actions"><button class="btn soft sm" data-use="${i.id}" data-wasted="0">吃掉</button>
+          <td><div class="row-actions">${i.opened_at ? "" : `<button class="btn soft sm" data-open-item="${i.id}">开封</button>`}
+            <button class="btn soft sm" data-use="${i.id}" data-wasted="0">吃掉</button>
             <button class="btn danger sm" data-use="${i.id}" data-wasted="1">丢弃</button>
             <button class="icon-btn" data-edit="${i.id}">${icon("edit")}</button>
             <button class="icon-btn" data-del="${i.id}">${icon("trash")}</button></div></td></tr>`).join("")}
@@ -560,7 +624,7 @@
       ? state.data.categories
       : ((window.FK_DATA.categoryGroups || {})[state.presetGroup] || []);
     const rows = state.presets.filter((p) =>
-      (!q || p.name.toLowerCase().includes(q)) &&
+      (!q || aliasMatches(q, p.name)) &&
       (state.presetCat === "全部" || p.category === state.presetCat)
     );
     $("#view-presets").innerHTML = `
@@ -574,6 +638,7 @@
           <div class="cat-icon" style="width:36px;height:36px">${catImg(p.category)}</div>
           <div><h3 class="item-name">${esc(p.name)}</h3><div class="item-meta">${esc(p.category)} · ${esc(p.location)}</div></div>
           <span class="pill fresh">约 ${p.days} 天</span></div>
+          ${p.opened_days ? `<div class="item-meta" style="margin-top:6px">开封后约 ${p.opened_days} 天</div>` : ""}
           <div class="item-foot" style="margin-top:10px"><button class="btn soft sm" data-preset-use="${esc(p.name)}">用它记一笔</button></div></div>`).join("") || `<div class="empty"><span class="emoji">🔍</span><h3>没查到这个食材</h3><p>仍然可以直接添加，手动填保质期即可</p></div>`}</div>
       <p class="credit-line">${esc(credit())}</p>`;
   }
@@ -628,6 +693,7 @@
       const p = d.preset;
       $("#preset-hint").textContent = d.description + " · 已自动填入，可随时修改";
       if (!$("#f-days").dataset.touched) $("#f-days").value = p.shelf_life_days;
+      if (!$("#f-opened-days").dataset.touched) $("#f-opened-days").value = p.opened_shelf_life_days ?? "";
       if (!$("#f-cat").dataset.touched) $("#f-cat").value = p.category;
       if (!$("#f-loc").dataset.touched) $("#f-loc").value = p.location;
     }).catch(() => {});
@@ -636,7 +702,7 @@
   function openAdd(prefill = "") {
     state.editingId = null;
     $("#form-item").reset();
-    ["f-days", "f-cat", "f-loc"].forEach((id) => delete $("#" + id).dataset.touched);
+    ["f-days", "f-opened-days", "f-cat", "f-loc"].forEach((id) => delete $("#" + id).dataset.touched);
     $("#item-modal-title").textContent = "记一笔食材";
     $("#btn-save-item").textContent = "保存到冰箱";
     $("#preset-hint").textContent = "";
@@ -658,6 +724,7 @@
     const map = {
       "f-name": item.name, "f-qty": item.quantity, "f-unit": item.unit,
       "f-days": "", "f-expires": item.expires_at, "f-cat": item.category,
+      "f-opened-at": item.opened_at || "", "f-opened-days": item.opened_shelf_life_days ?? "",
       "f-loc": item.location, "f-price": item.price,
       "f-purchased": item.purchased_at, "f-note": item.note,
     };
@@ -819,6 +886,14 @@
       }
       if (d.presetUse) { closeModals(); return openAdd(d.presetUse); }
       if (d.edit) return openEdit(Number(d.edit));
+      if (d.openItem) {
+        try {
+          const updated = await api("PUT", `/api/items/${d.openItem}`, { opened: true });
+          toast(`已标记开封，新到期日 ${updated.effective_expires_at || updated.expires_at}`);
+          await refresh();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
       if (d.use) return openUse(Number(d.use), d.wasted === "1");
       if (d.quickUse) {
         try { await api("POST", `/api/items/${d.quickUse}/consume`, {}); toast("已记下：吃掉一份"); await refresh(); }
@@ -918,13 +993,15 @@
 
     // 表单提交
     $("#f-name").addEventListener("input", applyPresetHint);
-    ["f-days", "f-cat", "f-loc"].forEach((id) => $("#" + id).addEventListener("change", (e) => { e.target.dataset.touched = "1"; }));
+    ["f-days", "f-opened-days", "f-cat", "f-loc"].forEach((id) => $("#" + id).addEventListener("change", (e) => { e.target.dataset.touched = "1"; }));
     $("#form-item").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const payload = Object.fromEntries(fd.entries());
       if (!payload.expires_at) delete payload.expires_at;
       if (!payload.days) delete payload.days;
+      if (!payload.opened_at) delete payload.opened_at;
+      if (!payload.opened_days) delete payload.opened_days;
       try {
         if (state.editingId) await api("PUT", `/api/items/${state.editingId}`, payload);
         else await api("POST", "/api/items", payload);
@@ -958,7 +1035,7 @@
     });
 
     // 数据管理
-    $("#btn-backup").addEventListener("click", async () => {
+    const downloadBackup = async () => {
       try {
         const data = await api("GET", "/api/backup");
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -966,7 +1043,29 @@
         a.href = URL.createObjectURL(blob);
         a.download = `freshkeeper-backup-${state.data.today}.json`;
         a.click(); URL.revokeObjectURL(a.href);
-        toast("备份已下载");
+        if (state.mode === "local" && localEngine) localEngine.markBackedUp();
+        if (state.data) state.data.last_backup_at = state.data.today;
+        $("#backup-banner").hidden = true;
+        toast("备份已下载（含版本号与时间戳）");
+      } catch (err) { toast(err.message, true); }
+    };
+    $("#btn-backup").addEventListener("click", downloadBackup);
+    $("#btn-backup-now").addEventListener("click", downloadBackup);
+    $("#btn-backup-dismiss").addEventListener("click", () => {
+      $("#backup-banner").hidden = true;
+      localStorage.setItem("fk_backup_dismiss", "1");
+    });
+    $("#form-pair").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const resp = await fetch("/api/pair", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: $("#pair-pin").value.trim() }),
+        });
+        const json = await resp.json();
+        if (!resp.ok || !json.ok) throw new Error(json.error || "配对失败");
+        closeModals(); $("#pair-pin").value = ""; toast("配对成功，正在加载数据…");
+        await refresh();
       } catch (err) { toast(err.message, true); }
     });
     $("#file-import").addEventListener("change", async (e) => {
@@ -1007,6 +1106,7 @@
     try {
       bindEvents();
       setupPwa();
+      if (localEngine && localEngine.ready) await localEngine.ready();
       await detectMode();
       await refresh();
       fillSelects();

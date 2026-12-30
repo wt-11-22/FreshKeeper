@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import secrets
 import threading
 import webbrowser
 from dataclasses import asdict
@@ -17,9 +18,10 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .aliases import canonical_name, matches as alias_matches
 from .expiry import EXPIRED, active_items, alert_items, status_of
 from .models import CATEGORIES, LOCATIONS, Item, Staple, parse_date
-from .presets import DATA as PRESET_DATA, describe, suggest as suggest_preset
+from .presets import DATA as PRESET_DATA, describe, opened_days_for, suggest as suggest_preset
 from .recipes import RECIPES, _find_matching, suggest_recipes
 from .shopping import build_shopping_list
 from .stats import compute_stats
@@ -51,6 +53,7 @@ def serialize_item(item: Item, today: Optional[date] = None) -> Dict[str, Any]:
     data["status"] = status_of(item, today)
     data["status_key"] = STATUS_KEYS.get(data["status"], "fresh")
     data["days_left"] = item.days_left(today)
+    data["effective_expires_at"] = item.effective_expires_at().isoformat()
     data["unit_price"] = round(item.unit_price(), 4)
     return data
 
@@ -58,9 +61,12 @@ def serialize_item(item: Item, today: Optional[date] = None) -> Dict[str, Any]:
 class WebService:
     """封装 Web 端所有业务逻辑，便于单元测试与复用。"""
 
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(self, db_path: Optional[str] = None, pair_pin: Optional[str] = None):
         self.storage = Storage(db_path, check_same_thread=False)
         self.lock = threading.RLock()
+        # 局域网模式：一次性配对 PIN + 会话令牌，防止同网段设备直接裸奔访问
+        self.pair_pin = str(pair_pin).strip() if pair_pin else None
+        self.pair_token = secrets.token_urlsafe(24) if self.pair_pin else None
 
     def close(self):
         self.storage.close()
@@ -135,6 +141,12 @@ class WebService:
         days = payload.get("days")
         if days in (None, ""):
             days = None if payload.get("expires_at") else preset.shelf_life_days
+        opened_at = payload.get("opened_at") or None
+        opened_days = payload.get("opened_days")
+        if opened_days in (None, ""):
+            opened_days = payload.get("opened_shelf_life_days")
+        if opened_at and opened_days in (None, ""):
+            opened_days = preset.opened_shelf_life_days
         try:
             return Item(
                 name=name,
@@ -144,6 +156,9 @@ class WebService:
                 purchased_at=parse_date(payload.get("purchased_at") or date.today()),
                 expires_at=payload.get("expires_at") or None,
                 shelf_life_days=days,
+                opened_at=parse_date(opened_at) if opened_at else None,
+                opened_shelf_life_days=opened_days,
+                opened_expires_at=payload.get("opened_expires_at") or None,
                 location=payload.get("location") or preset.location,
                 price=float(payload.get("price") or 0),
                 note=str(payload.get("note") or ""),
@@ -173,6 +188,19 @@ class WebService:
                 purchased = parse_date(payload.get("purchased_at") or merged["purchased_at"])
                 merged["expires_at"] = (purchased + timedelta(days=int(payload["days"]))).isoformat()
             payload.pop("days", None)
+            if payload.get("opened") is True:
+                today = date.today()
+                merged["opened_at"] = today.isoformat()
+                od = payload.get("opened_days") or opened_days_for(existing.name, existing.category)
+                merged["opened_shelf_life_days"] = od
+                merged["opened_expires_at"] = (today + timedelta(days=int(od))).isoformat() if od else None
+            payload.pop("opened", None)
+            if "opened_days" in payload and payload["opened_days"] not in (None, ""):
+                opened_at = parse_date(payload.get("opened_at") or merged.get("opened_at") or date.today())
+                merged["opened_at"] = opened_at.isoformat()
+                merged["opened_shelf_life_days"] = int(payload["opened_days"])
+                merged["opened_expires_at"] = (opened_at + timedelta(days=int(payload["opened_days"]))).isoformat()
+            payload.pop("opened_days", None)
             merged.update(payload)
             merged.pop("id", None)
             merged.pop("consumed_at", None)
@@ -408,17 +436,44 @@ class WebService:
         if parts[0] != "api":
             raise ApiError(404, "未找到接口")
 
+        # /api/pair：局域网配对，用 PIN 换取会话令牌
+        if parts == ["api", "pair"] and method == "POST":
+            if not self.pair_pin:
+                return 200, {"paired": True, "lan": False}
+            if str(body.get("pin") or "").strip() != self.pair_pin:
+                raise ApiError(401, "配对码不正确")
+            return 200, {"paired": True, "lan": True, "token": self.pair_token}
+        if parts == ["api", "health"] and method == "GET":
+            return 200, {"ok": True, "pair_required": bool(self.pair_pin)}
+
         # /api/state
         if parts == ["api", "state"] and method == "GET":
             days = int(query.get("days", ["30"])[0])
             return 200, self.snapshot(days)
         if parts == ["api", "presets"] and method == "GET":
             q = str(query.get("q", [""])[0]).strip()
+            mode = str(query.get("mode", [""])[0]).strip()
+            if q and mode == "search":
+                hits = [
+                    {
+                        "name": name, "days": days, "location": loc, "category": cat,
+                        "opened_days": opened_days_for(name, cat),
+                    }
+                    for name, (days, loc, cat) in PRESET_DATA.items()
+                    if alias_matches(q, name)
+                ]
+                hits.sort(key=lambda e: (
+                    0 if canonical_name(q) == e["name"] else 1,
+                    0 if q in e["name"] else 1,
+                    len(e["name"]),
+                ))
+                return 200, {"query": q, "items": hits[:30]}
             if q:
                 p = suggest_preset(q)
                 return 200, {"query": q, "preset": asdict(p), "description": describe(p)}
             return 200, {"presets": [
-                {"name": name, "days": days, "location": loc, "category": cat}
+                {"name": name, "days": days, "location": loc, "category": cat,
+                 "opened_days": opened_days_for(name, cat)}
                 for name, (days, loc, cat) in PRESET_DATA.items()
             ]}
         if parts == ["api", "stats"] and method == "GET":
@@ -538,9 +593,32 @@ def make_handler(service: WebService):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _cookie(self, name: str) -> str:
+            for part in str(self.headers.get("Cookie") or "").split(";"):
+                key, _, val = part.strip().partition("=")
+                if key == name:
+                    return val
+            return ""
+
+        def _pair_ok(self) -> bool:
+            if not service.pair_pin:
+                return True
+            return secrets.compare_digest(self._cookie("fk_pair"), service.pair_token or "")
+
+        def _csrf_ok(self) -> bool:
+            origin = self.headers.get("Origin") or self.headers.get("Referer")
+            if not origin:
+                return True
+            host = self.headers.get("Host") or ""
+            return urlparse(origin).netloc == host
+
         def _dispatch(self, method: str):
             parsed = urlparse(self.path)
             path = parsed.path
+            if path.startswith("/api/") and not self._pair_ok() and path not in ("/api/pair", "/api/health"):
+                return self._send_json(401, {"ok": False, "pair_required": True, "error": "请先输入电脑端显示的配对码"})
+            if method in ("POST", "PUT", "DELETE") and service.pair_pin and not self._csrf_ok():
+                return self._send_json(403, {"ok": False, "error": "跨站请求被拒绝"})
             if path == "/" or path == "/index.html":
                 return self._send_file("index.html")
             if path == "/sw.js":
@@ -568,6 +646,20 @@ def make_handler(service: WebService):
                     return self._send_json(400, {"ok": False, "error": "请求体必须是 JSON 对象"})
 
             try:
+                if path == "/api/pair" and method == "POST":
+                    code, data = service.handle(method, path, parse_qs(parsed.query), body)
+                    if data.get("paired") and data.get("token"):
+                        self.send_response(code)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Set-Cookie",
+                                         f"fk_pair={data['token']}; Path=/; SameSite=Strict; HttpOnly; Max-Age=604800")
+                        raw = json.dumps({"ok": True, "data": {"paired": True, "lan": True}}, ensure_ascii=False).encode("utf-8")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    return self._send_json(code, {"ok": True, "data": data})
                 code, data = service.handle(method, path, parse_qs(parsed.query), body)
                 self._send_json(code, {"ok": True, "data": data})
             except ApiError as exc:
@@ -596,9 +688,12 @@ def create_server(
     db_path: Optional[str] = None,
     host: str = "127.0.0.1",
     port: int = 8765,
+    pair_pin: Optional[str] = None,
 ) -> Tuple[ThreadingHTTPServer, WebService]:
     """创建并返回 (服务器, 服务实例)，port=0 时由系统分配空闲端口。"""
-    service = WebService(db_path)
+    lan = host not in ("127.0.0.1", "localhost", "::1")
+    pin = pair_pin or (str(secrets.randbelow(900000) + 100000) if lan else None)
+    service = WebService(db_path, pair_pin=pin)
     server = ThreadingHTTPServer((host, port), make_handler(service))
     server.daemon_threads = True
     return server, service
@@ -609,12 +704,19 @@ def run_web(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
+    pair_pin: Optional[str] = None,
 ) -> int:
-    server, service = create_server(db_path, host=host, port=port)
+    lan = host not in ("127.0.0.1", "localhost", "::1")
+    server, service = create_server(db_path, host=host, port=port, pair_pin=pair_pin)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
     print(f"FreshKeeper {__version__} 已启动：{url}")
     print("数据仅保存在本机 SQLite；按 Ctrl+C 停止服务。")
+    if lan:
+        print("⚠️  已开放局域网访问：同一 Wi-Fi 下其他设备可访问本机服务，请仅使用可信网络。")
+        print(f"🔐 手机首次连接需输入配对码：{service.pair_pin}（重启服务后会失效）")
+    elif service.pair_pin:
+        print(f"🔐 已启用配对码保护：{service.pair_pin}")
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

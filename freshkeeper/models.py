@@ -41,6 +41,9 @@ class Item:
     purchased_at: date = field(default_factory=date.today)
     expires_at: Optional[date] = None
     shelf_life_days: Optional[int] = None
+    opened_at: Optional[date] = None
+    opened_shelf_life_days: Optional[int] = None
+    opened_expires_at: Optional[date] = None
     location: str = "冷藏"
     price: float = 0.0
     note: str = ""
@@ -85,13 +88,34 @@ class Item:
 
         if self.consumed_at is not None and self.consumed_at != "":
             self.consumed_at = parse_date(self.consumed_at)
+
+        if self.opened_at is not None and self.opened_at != "":
+            self.opened_at = parse_date(self.opened_at)
+            if self.opened_shelf_life_days not in (None, ""):
+                opened_days = int(self.opened_shelf_life_days)
+                if opened_days < 0:
+                    raise ValueError("开封后保质期天数不能为负数")
+                self.opened_shelf_life_days = opened_days
+                self.opened_expires_at = self.opened_at + timedelta(days=opened_days)
+            elif self.opened_expires_at not in (None, ""):
+                self.opened_expires_at = parse_date(self.opened_expires_at)
+            else:
+                self.opened_expires_at = None
+        else:
+            self.opened_at = None
+            self.opened_shelf_life_days = None
+            self.opened_expires_at = None
         return self
+
+    def effective_expires_at(self) -> date:
+        """当前实际生效的到期日：已开封且有开封后期限时取开封后到期日。"""
+        assert self.expires_at is not None
+        return self.opened_expires_at or self.expires_at
 
     def days_left(self, today: Optional[date] = None) -> int:
         """距到期的天数：0 为今天到期，负数表示已过期。"""
         today = today or date.today()
-        assert self.expires_at is not None
-        return (self.expires_at - today).days
+        return (self.effective_expires_at() - today).days
 
     def unit_price(self) -> float:
         """单位价格（元）；数量为 0 时返回 0。"""
@@ -108,6 +132,9 @@ class Item:
             "purchased_at": self.purchased_at.isoformat(),
             "expires_at": self.expires_at.isoformat() if self.expires_at else "",
             "shelf_life_days": self.shelf_life_days,
+            "opened_at": self.opened_at.isoformat() if self.opened_at else None,
+            "opened_shelf_life_days": self.opened_shelf_life_days,
+            "opened_expires_at": self.opened_expires_at.isoformat() if self.opened_expires_at else None,
             "location": self.location,
             "price": self.price,
             "note": self.note,
@@ -127,6 +154,9 @@ class Item:
             purchased_at=parse_date(data.get("purchased_at") or date.today()),
             expires_at=data.get("expires_at") or None,
             shelf_life_days=data.get("shelf_life_days") or None,
+            opened_at=data.get("opened_at") or None,
+            opened_shelf_life_days=data.get("opened_shelf_life_days") or None,
+            opened_expires_at=data.get("opened_expires_at") or None,
             location=data.get("location", "冷藏"),
             price=data.get("price", 0),
             note=data.get("note", ""),

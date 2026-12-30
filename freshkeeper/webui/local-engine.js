@@ -20,6 +20,56 @@
   const STATUS_WEIGHT = { "已过期": 0, "今天到期": 10, "紧急(1-2天)": 8, "临期(3-7天)": 5, "新鲜": 1 };
   const STATUS_ORDER = { "已过期": 0, "今天到期": 1, "紧急(1-2天)": 2, "临期(3-7天)": 3, "新鲜": 4 };
   const PRESET_KEYS = Object.keys(FK_DATA.presetData).sort((a, b) => b.length - a.length || a.localeCompare(b));
+  const ALIASES = FK_DATA.aliases || {};
+  const CHAR_INITIALS = FK_DATA.charInitials || {};
+  const ALT_INITIALS = FK_DATA.altInitials || {};
+  const OPENED_DATA = FK_DATA.openedData || {};
+  const OPENED_CAT_DEFAULTS = FK_DATA.openedCategoryDefaults || {};
+  const OPENED_KEYS = Object.keys(OPENED_DATA).sort((a, b) => b.length - a.length || a.localeCompare(b));
+
+  const canonicalName = (name) => {
+    const clean = str(name);
+    for (const [canonical, list] of Object.entries(ALIASES)) {
+      if (clean === canonical || list.includes(clean)) return canonical;
+    }
+    return clean;
+  };
+  function initialVariants(text) {
+    const chars = Array.from(str(text).toLowerCase());
+    const base = () => chars.map((c) => CHAR_INITIALS[c] || (c.charCodeAt(0) < 128 && /[a-z0-9]/.test(c) ? c : "")).join("");
+    const out = new Set([base()]);
+    chars.forEach((ch, idx) => {
+      if (ALT_INITIALS[ch]) {
+        const alt = chars.slice();
+        alt[idx] = ALT_INITIALS[ch];
+        out.add(alt.map((c) => CHAR_INITIALS[c] || (c.charCodeAt(0) < 128 && /[a-z0-9]/.test(c) ? c : "")).join(""));
+      }
+    });
+    return [...out].filter(Boolean);
+  }
+  function termsFor(name) {
+    const clean = str(name);
+    if (!clean) return [];
+    const base = canonicalName(clean);
+    const raw = new Set([clean.toLowerCase(), base.toLowerCase()]);
+    (ALIASES[base] || []).forEach((a) => raw.add(a.toLowerCase()));
+    const out = new Set(raw);
+    raw.forEach((t) => initialVariants(t).forEach((v) => out.add(v)));
+    return [...out];
+  }
+  function aliasMatches(query, name) {
+    const q = str(query).toLowerCase();
+    if (!q) return true;
+    const qv = initialVariants(q);
+    if (termsFor(name).some((t) => t.includes(q) || qv.some((v) => t.includes(v)))) return true;
+    return str(name).toLowerCase().includes(q);
+  }
+  function openedDaysFor(name, category) {
+    const clean = canonicalName(str(name));
+    if (Object.prototype.hasOwnProperty.call(OPENED_DATA, clean)) return OPENED_DATA[clean];
+    for (const key of OPENED_KEYS) if (clean.includes(key)) return OPENED_DATA[key];
+    return OPENED_CAT_DEFAULTS[category] ?? null;
+  }
 
   const fail = (status, message) => {
     const e = new Error(message);
@@ -56,22 +106,37 @@
 
   function suggestPreset(name, category) {
     const clean = str(name);
+    const canonical = canonicalName(clean);
     let matchedKey = "";
     let payload = null;
-    if (clean) {
-      if (Object.prototype.hasOwnProperty.call(FK_DATA.presetData, clean)) {
-        matchedKey = clean;
-        payload = FK_DATA.presetData[clean];
+    if (canonical) {
+      if (Object.prototype.hasOwnProperty.call(FK_DATA.presetData, canonical)) {
+        matchedKey = canonical;
+        payload = FK_DATA.presetData[canonical];
       } else {
         for (const key of PRESET_KEYS) {
-          if (clean.includes(key)) { matchedKey = key; payload = FK_DATA.presetData[key]; break; }
+          if (canonical.includes(key) || clean.includes(key)) { matchedKey = key; payload = FK_DATA.presetData[key]; break; }
+        }
+        // 拼音首字母（td / xhs / nn）
+        if (!payload && /^[a-z]+$/.test(clean.toLowerCase())) {
+          const q = clean.toLowerCase();
+          const pool = [...new Set([...Object.keys(FK_DATA.presetData), ...Object.keys(ALIASES)])];
+          const exact = pool.filter((k) => initialVariants(k).includes(q)).sort((a, b) => a.length - b.length || a.localeCompare(b));
+          const partial = pool.filter((k) => initialVariants(k).some((v) => v.includes(q))).sort((a, b) => a.length - b.length || a.localeCompare(b));
+          const pick = (exact[0] || partial[0]) || "";
+          if (pick) {
+            matchedKey = canonicalName(pick);
+            payload = FK_DATA.presetData[matchedKey] || null;
+          }
         }
       }
     }
     if (payload) {
+      const cat = category || payload[2];
       return {
         shelf_life_days: payload[0], location: payload[1],
-        category: category || payload[2], matched_key: matchedKey,
+        category: cat, matched_key: matchedKey,
+        opened_shelf_life_days: openedDaysFor(matchedKey, cat),
       };
     }
     const cat = FK_DATA.categories.includes(category) ? category : "其他";
@@ -80,12 +145,14 @@
       shelf_life_days: def[0],
       location: FK_DATA.locations.includes(def[1]) ? def[1] : "冷藏",
       category: cat, matched_key: "",
+      opened_shelf_life_days: openedDaysFor(clean, cat),
     };
   }
   function describePreset(p) {
-    return p.matched_key
+    const base = p.matched_key
       ? `按「${p.matched_key}」建议：${p.shelf_life_days} 天 / ${p.location}`
       : `默认建议：${p.shelf_life_days} 天 / ${p.location}`;
+    return p.opened_shelf_life_days ? `${base}；开封后约 ${p.opened_shelf_life_days} 天` : base;
   }
 
   function namesMatch(a, b) {
@@ -100,8 +167,11 @@
     return namesMatch(itemName, ingredient) || namesMatch(ingredient, itemName);
   }
 
+  function effectiveExpiry(item) {
+    return item.opened_expires_at || item.expires_at;
+  }
   function daysLeft(item, today) {
-    return dayDiff(item.expires_at, today);
+    return dayDiff(effectiveExpiry(item), today);
   }
   function statusOf(item, today) {
     const left = daysLeft(item, today);
@@ -215,31 +285,123 @@
     return entries;
   }
 
+  const IDB_NAME = "freshkeeper_local";
+  const IDB_STORE = "state";
+
+  /** IndexedDB 后端：容量更大、不易被浏览器「清理缓存」误删。 */
+  function createIndexedDBBackend() {
+    const idb = typeof indexedDB === "undefined" ? null : indexedDB;
+    if (!idb) return null;
+    let conn;
+    const open = () => {
+      if (conn) return Promise.resolve(conn);
+      return new Promise((resolve, reject) => {
+        const req = idb.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => { conn = req.result; resolve(conn); };
+        req.onerror = () => reject(req.error);
+      });
+    };
+    return {
+      async load() {
+        const db = await open();
+        const raw = await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get("main");
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        if (raw) return raw;
+        // 一次性迁移旧版 localStorage 数据
+        const legacy = typeof localStorage !== "undefined" ? localStorage.getItem(DB_KEY) : null;
+        if (legacy) {
+          try {
+            const parsed = JSON.parse(legacy);
+            await this.save(parsed);
+            return parsed;
+          } catch { /* 忽略损坏的旧数据 */ }
+        }
+        return null;
+      },
+      async save(value) {
+        const db = await open();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put(value, "main");
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      },
+    };
+  }
+
   class LocalEngine {
     constructor(backend) {
-      this.backend = backend || (typeof localStorage !== "undefined" ? localStorage : null);
-      this.db = this.load();
+      this.idb = null;
+      this.readyPromise = Promise.resolve();
+      if (backend) {
+        this.backend = backend;
+        this.db = this.load();
+      } else if (typeof indexedDB !== "undefined") {
+        this.backend = null;
+        this.db = this.emptyDb();
+        this.idb = createIndexedDBBackend();
+        this.readyPromise = this.idb.load().then((data) => {
+          if (data) this.db = this.normalizeDb(data);
+          // 迁移完成后清理旧 localStorage 副本，释放空间
+          if (typeof localStorage !== "undefined" && localStorage.getItem(DB_KEY)) {
+            localStorage.removeItem(DB_KEY);
+          }
+        }).catch(() => {
+          this.idb = null;
+          this.backend = typeof localStorage !== "undefined" ? localStorage : null;
+          this.db = this.load();
+        });
+      } else {
+        this.backend = typeof localStorage !== "undefined" ? localStorage : null;
+        this.db = this.load();
+      }
+      this._pending = Promise.resolve();
     }
+    ready() { return this.readyPromise; }
     emptyDb() {
-      return { items: [], staples: [], events: [], next_id: 1, next_event_id: 1 };
+      return { items: [], staples: [], events: [], next_id: 1, next_event_id: 1, meta: {} };
+    }
+    normalizeDb(db) {
+      if (!db || !Array.isArray(db.items) || !Array.isArray(db.staples) || !Array.isArray(db.events)) {
+        return this.emptyDb();
+      }
+      db.next_id = Number(db.next_id) || (db.items.reduce((m, i) => Math.max(m, Number(i.id) || 0), 0) + 1);
+      db.next_event_id = Number(db.next_event_id) || (db.events.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0) + 1);
+      db.meta = db.meta || {};
+      return db;
     }
     load() {
       try {
         const raw = this.backend && this.backend.getItem(DB_KEY);
         if (!raw) return this.emptyDb();
-        const db = JSON.parse(raw);
-        if (!db || !Array.isArray(db.items) || !Array.isArray(db.staples) || !Array.isArray(db.events)) {
-          return this.emptyDb();
-        }
-        db.next_id = Number(db.next_id) || (db.items.reduce((m, i) => Math.max(m, Number(i.id) || 0), 0) + 1);
-        db.next_event_id = Number(db.next_event_id) || (db.events.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0) + 1);
-        return db;
+        return this.normalizeDb(JSON.parse(raw));
       } catch { return this.emptyDb(); }
     }
     save() {
+      if (this.idb) {
+        this._pending = this._pending.then(() => this.idb.save(this.db)).catch(() => {
+          fail(507, "本机存储空间不足，请先导出备份并清理旧数据");
+        });
+        return;
+      }
       if (!this.backend) return;
       try { this.backend.setItem(DB_KEY, JSON.stringify(this.db)); }
       catch (e) { fail(507, "本机存储空间不足，请先导出备份并清理旧数据"); }
+    }
+    markBackedUp() {
+      const at = todayISO();
+      this.db.meta = { ...(this.db.meta || {}), last_backup_at: at, backup_version: 2 };
+      this.save();
+      return at;
     }
     sortedEvents() {
       return this.db.events.slice().sort((a, b) =>
@@ -271,6 +433,8 @@
         suggestions: suggestRecipes(this.db.items, today, 6),
         shopping: buildShoppingList(this.db.items, this.db.staples, today),
         shopping_alert_names: alertItems(this.db.items, today, 2).map((a) => a.item.name),
+        storage_engine: this.idb ? "indexeddb" : "localstorage",
+        last_backup_at: (this.db.meta && this.db.meta.last_backup_at) || null,
       };
     }
     normalizeItem(payload) {
@@ -296,6 +460,22 @@
       const expiresAt = str(payload.expires_at)
         || (days !== null && days !== undefined && days !== "" ? addDays(purchasedAt, days) : "");
       if (!validDate(expiresAt)) fail(400, "到期日格式不正确");
+      const openedAt = str(payload.opened_at);
+      let openedDays = payload.opened_days;
+      if (openedDays === undefined || openedDays === null || openedDays === "") {
+        openedDays = payload.opened_shelf_life_days;
+      }
+      if (openedAt && (openedDays === undefined || openedDays === null || openedDays === "")) {
+        openedDays = preset.opened_shelf_life_days;
+      }
+      let openedExpiresAt = str(payload.opened_expires_at);
+      if (openedAt && !openedExpiresAt && openedDays !== undefined && openedDays !== null && openedDays !== "") {
+        openedDays = Number(openedDays);
+        if (!Number.isInteger(openedDays) || openedDays < 0) fail(400, "开封后保质期天数不能为负数");
+        openedExpiresAt = addDays(openedAt.slice(0, 10), openedDays);
+      }
+      if (openedAt && !validDate(openedAt)) fail(400, "开封日期格式不正确");
+      if (openedExpiresAt && !validDate(openedExpiresAt)) fail(400, "开封后到期日格式不正确");
       return {
         name,
         category: str(payload.category, "其他") || preset.category,
@@ -303,6 +483,9 @@
         purchased_at: purchasedAt.slice(0, 10),
         expires_at: expiresAt.slice(0, 10),
         shelf_life_days: days,
+        opened_at: openedAt ? openedAt.slice(0, 10) : null,
+        opened_shelf_life_days: openedAt && openedDays !== undefined && openedDays !== null && openedDays !== "" ? Number(openedDays) : null,
+        opened_expires_at: openedAt ? (openedExpiresAt ? openedExpiresAt.slice(0, 10) : null) : null,
         location: str(payload.location, "冷藏") || preset.location,
         price, note: str(payload.note),
         id: null, consumed_at: null, waste_reason: "",
@@ -326,7 +509,22 @@
         const purchased = str(payload.purchased_at) || merged.purchased_at;
         merged.expires_at = addDays(purchased, Number(payload.days));
       }
+      if (payload && payload.opened === true) {
+        const today = todayISO();
+        merged.opened_at = today;
+        const od = payload.opened_days ?? openedDaysFor(merged.name, merged.category);
+        merged.opened_shelf_life_days = od;
+        merged.opened_expires_at = od ? addDays(today, Number(od)) : null;
+      }
+      if (payload && payload.opened_days !== undefined && payload.opened_days !== null && payload.opened_days !== "") {
+        const at = str(payload.opened_at) || str(merged.opened_at) || todayISO();
+        merged.opened_at = at;
+        merged.opened_shelf_life_days = Number(payload.opened_days);
+        merged.opened_expires_at = addDays(at, Number(payload.opened_days));
+      }
       delete merged.days;
+      delete merged.opened;
+      delete merged.opened_days;
       delete merged.id;
       delete merged.consumed_at;
       delete merged.waste_reason;
@@ -413,7 +611,7 @@
     purchase(payload) { return this.addItem(payload); }
     exportBackup() {
       return {
-        format: "freshkeeper-backup", version: 1,
+        format: "freshkeeper-backup", version: 2,
         exported_at: new Date().toISOString().slice(0, 19),
         items: this.db.items.map((i) => ({ ...i })),
         staples: this.db.staples.map((s) => ({ ...s })),
@@ -497,12 +695,27 @@
       if (key === "api/state" && method === "GET") return this.snapshot(val("days", 30));
       if (key === "api/presets" && method === "GET") {
         const q = str(val("q"));
+        if (q && val("mode") === "search") {
+          const hits = Object.entries(FK_DATA.presetData)
+            .filter(([name]) => aliasMatches(q, name))
+            .map(([name, [days, location, category]]) => ({
+              name, days, location, category, opened_days: openedDaysFor(name, category),
+            }))
+            .sort((a, b) =>
+              (canonicalName(q) === a.name ? 0 : 1) - (canonicalName(q) === b.name ? 0 : 1) ||
+              (a.name.includes(q) ? 0 : 1) - (b.name.includes(q) ? 0 : 1) ||
+              a.name.length - b.name.length)
+            .slice(0, 30);
+          return { query: q, items: hits };
+        }
         if (q) {
           const p = suggestPreset(q);
           return { query: q, preset: p, description: describePreset(p) };
         }
         return { presets: Object.entries(FK_DATA.presetData)
-          .map(([name, [days, location, category]]) => ({ name, days, location, category })) };
+          .map(([name, [days, location, category]]) => ({
+            name, days, location, category, opened_days: openedDaysFor(name, category),
+          })) };
       }
       if (key === "api/stats" && method === "GET") {
         return computeStats(this.db.items, this.sortedEvents(), todayISO(), val("days", 30));

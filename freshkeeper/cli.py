@@ -33,6 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--unit", default="份", help="单位，如 个/袋/斤")
     p_add.add_argument("--days", type=int, default=None, help="保质期天数（省略时按食材自动建议）")
     p_add.add_argument("--expires", help="直接指定到期日 YYYY-MM-DD")
+    p_add.add_argument("--opened-at", help="开封日期 YYYY-MM-DD")
+    p_add.add_argument("--opened-days", type=int, default=None, help="开封后保质期天数（省略时按食材建议）")
     p_add.add_argument("--purchased", help="购买日期 YYYY-MM-DD（默认今天）")
     p_add.add_argument("--location", default=None, choices=LOCATIONS, help="存放位置（省略时自动建议）")
     p_add.add_argument("--price", type=float, default=0.0, help="本次购买总价（元）")
@@ -49,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_suggest = sub.add_parser("suggest", help="推荐今天吃什么")
     p_suggest.add_argument("--limit", type=int, default=5)
+
+    p_open = sub.add_parser("open", help="标记已开封并切换为开封后保质期")
+    p_open.add_argument("id", type=int, help="食材 ID")
+    p_open.add_argument("--at", help="开封日期 YYYY-MM-DD（默认今天）")
+    p_open.add_argument("--days", type=int, default=None, help="开封后保质期天数（省略时按食材建议）")
 
     p_use = sub.add_parser("use", help="标记消耗或浪费")
     p_use.add_argument("id", type=int, help="食材 ID")
@@ -92,10 +99,13 @@ def _fmt_item_line(item: Item, today: date) -> str:
     left = item.days_left(today)
     left_text = "已过期" if left < 0 else ("今天到期" if left == 0 else f"{left} 天")
     qty = f"{item.quantity:g}{item.unit}"
+    opened = ""
+    if item.opened_at:
+        opened = f" 已开封({item.opened_at.isoformat()}，开封后 {item.opened_shelf_life_days or '自定义'} 天)"
     return (
         f"  #{item.id:<3} {item.name:<12} {item.category:<5} {qty:<10} "
-        f"到期 {item.expires_at.isoformat()} ({left_text:<8}) "
-        f"[{status}] {item.location} ¥{item.price:.2f}"
+        f"到期 {item.effective_expires_at().isoformat()} ({left_text:<8}) "
+        f"[{status}] {item.location} ¥{item.price:.2f}{opened}"
     )
 
 
@@ -164,6 +174,10 @@ def main(argv: Optional[List[str]] = None, storage: Optional[Storage] = None) ->
             shelf_days = args.days if args.days is not None else (
                 None if args.expires else preset.shelf_life_days
             )
+            opened_at = parse_date(args.opened_at) if args.opened_at else None
+            opened_days = args.opened_days
+            if opened_at and opened_days is None:
+                opened_days = preset.opened_shelf_life_days
             item = Item(
                 name=args.name,
                 category=args.category or preset.category,
@@ -172,6 +186,8 @@ def main(argv: Optional[List[str]] = None, storage: Optional[Storage] = None) ->
                 purchased_at=purchased,
                 expires_at=parse_date(args.expires) if args.expires else None,
                 shelf_life_days=shelf_days,
+                opened_at=opened_at,
+                opened_shelf_life_days=opened_days,
                 location=args.location or preset.location,
                 price=args.price,
                 note=args.note,
@@ -179,7 +195,25 @@ def main(argv: Optional[List[str]] = None, storage: Optional[Storage] = None) ->
             saved = store.add(item)
             store.log_add_event(saved, today)
             auto_hint = f"（{describe(preset)}）" if args.days is None and not args.expires else ""
-            print(f"已添加：#{saved.id} {saved.name}，到期日 {saved.expires_at.isoformat()}{auto_hint}")
+            print(f"已添加：#{saved.id} {saved.name}，到期日 {saved.effective_expires_at().isoformat()}{auto_hint}")
+            return 0
+
+        if args.command == "open":
+            existing = store.get(args.id)
+            if existing is None or existing.consumed_at is not None:
+                print(f"找不到可开封的食材 #{args.id}", file=sys.stderr)
+                return 1
+            from .presets import opened_days_for
+            opened_at = parse_date(args.at) if args.at else today
+            opened_days = args.days if args.days is not None else opened_days_for(existing.name, existing.category)
+            updated = store.update(
+                args.id,
+                opened_at=opened_at.isoformat(),
+                opened_shelf_life_days=opened_days,
+                opened_expires_at=(opened_at + timedelta(days=opened_days)).isoformat() if opened_days else None,
+            )
+            hint = f"（开封后 {opened_days} 天）" if opened_days else "（未设开封后期限）"
+            print(f"已标记开封：{updated.name}，新到期日 {updated.effective_expires_at().isoformat()}{hint}")
             return 0
 
         if args.command == "list":

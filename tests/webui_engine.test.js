@@ -114,4 +114,22 @@ test("未知接口与非法输入返回错误", () => {
   assert.throws(() => e.addItem({ name: "苹果", days: -1 }), /不能为负数/);
 });
 
+test("别名与拼音首字母检索、开封后保质期", () => {
+  const e = fresh();
+  const p = e.handle("GET", "/api/presets", { q: ["洋芋"] });
+  assert.equal(p.preset.matched_key, "土豆");
+  assert.equal(e.handle("GET", "/api/presets", { q: ["xhs"] }).preset.matched_key, "西红柿");
+  const hits = e.handle("GET", "/api/presets", { q: ["番茄"], mode: ["search"] });
+  assert.ok(hits.items.some((x) => x.name === "西红柿"));
+  const milk = e.addItem({ name: "鲜奶", opened_at: e.snapshot().today });
+  assert.equal(milk.opened_shelf_life_days, 3);
+  assert.notEqual(milk.effective_expires_at, milk.expires_at);
+  const opened = e.handle("PUT", `/api/items/${milk.id}`, {}, { opened: true });
+  assert.ok(opened.opened_at);
+  const backup = e.handle("GET", "/api/backup");
+  assert.equal(backup.version, 2);
+  e.markBackedUp();
+  assert.equal(e.snapshot().last_backup_at, e.snapshot().today);
+});
+
 console.log(`passed ${passed} tests`);

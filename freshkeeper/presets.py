@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
+from .aliases import ALIASES, canonical_name, initial_variants
 from .models import CATEGORIES, LOCATIONS
 
 
@@ -19,6 +20,7 @@ class Preset:
     location: str
     category: str
     matched_key: str = ""
+    opened_shelf_life_days: Optional[int] = None
 
 
 # (保质期天数, 存放位置, 分类)
@@ -409,36 +411,91 @@ CATEGORY_DEFAULTS: Dict[str, Tuple[int, str]] = {
     "饮品": (7, "冷藏"), "酒类": (365, "常温"), "零食甜点": (60, "常温"), "其他": (7, "冷藏"),
 }
 
+# 开封后保质期（天）：牛奶、酱料、剩菜、米面等开封后与未开封差异很大
+OPENED_DATA: Dict[str, int] = {
+    "牛奶": 3, "鲜奶": 3, "酸奶": 2, "豆浆": 2, "果汁": 3, "橙汁": 3,
+    "鸡蛋": 21, "奶酪": 14, "黄油": 30, "奶油": 7,
+    "酱油": 90, "蚝油": 60, "醋": 180, "食用油": 90, "香油": 90,
+    "番茄酱": 30, "沙拉酱": 30, "花生酱": 60, "蜂蜜": 180, "酱料": 45,
+    "大米": 90, "面粉": 60, "挂面": 90, "面条": 30, "燕麦片": 60, "杂粮": 60,
+    "饼干": 7, "坚果": 14, "坚果零食": 14, "薯片": 3, "麦片": 30,
+    "面包": 2, "吐司": 2, "蛋糕": 2, "剩菜": 2, "熟食": 2,
+    "火腿": 7, "培根": 7, "香肠": 15, "豆腐": 2, "泡菜": 20, "腌菜": 30,
+    "咖啡": 30, "茶叶": 60, "奶粉": 30, "调味料": 90,
+}
+
+# 分类级开封后默认天数（未命中具体食材时使用）
+OPENED_CATEGORY_DEFAULTS: Dict[str, int] = {
+    "液态奶": 3, "酸奶": 2, "乳品": 3, "酱料": 45, "调味": 90,
+    "食用油": 90, "谷物米面": 90, "全谷杂粮": 60, "主食": 30,
+    "面包烘焙": 2, "零食甜点": 7, "加工肉": 7, "腌渍菜": 20,
+    "豆制品": 2, "饮品": 3, "干货柜": 60, "干货": 60,
+}
+
 # 按关键词长度降序，避免短词（如"葱"）抢先匹配长词（如"小葱"）
 _SORTED_KEYS = tuple(sorted(DATA.keys(), key=len, reverse=True))
+_OPENED_KEYS = tuple(sorted(OPENED_DATA.keys(), key=len, reverse=True))
+
+
+def opened_days_for(name: str, category: Optional[str] = None) -> Optional[int]:
+    """给出食材开封后的保质期建议（天）；无可靠建议时返回 None。"""
+    clean = canonical_name(str(name or "").strip())
+    if clean in OPENED_DATA:
+        return OPENED_DATA[clean]
+    for key in _OPENED_KEYS:
+        if key in clean:
+            return OPENED_DATA[key]
+    if category in OPENED_CATEGORY_DEFAULTS:
+        return OPENED_CATEGORY_DEFAULTS[category]
+    return None
 
 
 def suggest(name: str, category: Optional[str] = None) -> Preset:
-    """给出食材的默认保质期、存放位置与分类建议。"""
+    """给出食材的未开封/开封后保质期、存放位置与分类建议（支持别名）。"""
     clean = str(name or "").strip()
+    canonical = canonical_name(clean)
     matched_key = ""
     payload: Optional[Tuple[int, str, str]] = None
 
-    if clean:
-        if clean in DATA:
-            matched_key, payload = clean, DATA[clean]
+    if canonical:
+        if canonical in DATA:
+            matched_key, payload = canonical, DATA[canonical]
         else:
             for key in _SORTED_KEYS:
-                if key in clean:
+                if key in canonical or key in clean:
                     matched_key, payload = key, DATA[key]
                     break
+            # 拼音首字母查询（如 td、xhs、nn）
+            if payload is None and clean.isascii() and clean.isalpha():
+                exact, partial = [], []
+                candidates = set(DATA) | set(ALIASES)
+                for key in candidates:
+                    if clean in initial_variants(key):
+                        exact.append(key)
+                    elif any(clean in v for v in initial_variants(key)):
+                        partial.append(key)
+                pick = sorted(exact or partial, key=lambda k: (len(k), k))
+                if pick:
+                    matched_key = canonical_name(pick[0])
+                    payload = DATA.get(matched_key)
 
     if payload:
         days, location, default_category = payload
-        return Preset(days, location, category or default_category, matched_key)
+        cat = category or default_category
+        return Preset(days, location, cat, matched_key, opened_days_for(matched_key, cat))
 
     cat = category if category in CATEGORIES else "其他"
     days, location = CATEGORY_DEFAULTS.get(cat, (7, "冷藏"))
-    return Preset(days, location if location in LOCATIONS else "冷藏", cat, "")
+    return Preset(
+        days, location if location in LOCATIONS else "冷藏", cat, "",
+        opened_days_for(clean, cat),
+    )
 
 
 def describe(preset: Preset) -> str:
     """生成给用户看的简短建议说明。"""
-    if preset.matched_key:
-        return f"按「{preset.matched_key}」建议：{preset.shelf_life_days} 天 / {preset.location}"
-    return f"默认建议：{preset.shelf_life_days} 天 / {preset.location}"
+    base = f"按「{preset.matched_key}」建议" if preset.matched_key else "默认建议"
+    text = f"{base}：{preset.shelf_life_days} 天 / {preset.location}"
+    if preset.opened_shelf_life_days:
+        text += f"；开封后约 {preset.opened_shelf_life_days} 天"
+    return text

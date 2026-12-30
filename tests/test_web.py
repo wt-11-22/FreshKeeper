@@ -161,5 +161,67 @@ class WebApiTest(unittest.TestCase):
         self.assertIn(code, (403, 404))
 
 
+class PairingTest(unittest.TestCase):
+    """局域网配对与 CSRF 防护测试。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "pair.db")
+        self.server, self.service = create_server(
+            self.db, host="127.0.0.1", port=0, pair_pin="654321"
+        )
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.service.close()
+        self.tmp.cleanup()
+
+    def req(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = dict(headers or {})
+        raw = None
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            hdrs["Content-Type"] = "application/json"
+        conn.request(method, path, body=raw, headers=hdrs)
+        resp = conn.getresponse()
+        ctype = resp.getheader("Content-Type", "")
+        content = resp.read()
+        cookies = resp.getheader("Set-Cookie") or ""
+        status = resp.status
+        conn.close()
+        return status, (json.loads(content.decode("utf-8")) if "application/json" in ctype else content), cookies
+
+    def test_pair_flow_and_csrf(self):
+        code, data, _ = self.req("GET", "/api/state")
+        self.assertEqual(code, 401)
+        self.assertTrue(data["pair_required"])
+        code, _, _ = self.req("POST", "/api/pair", {"pin": "000000"})
+        self.assertEqual(code, 401)
+        code, data, cookie = self.req("POST", "/api/pair", {"pin": "654321"})
+        self.assertEqual(code, 200)
+        self.assertTrue(data["ok"])
+        self.assertIn("fk_pair=", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+        token = cookie.split("fk_pair=", 1)[1].split(";", 1)[0]
+        hdrs = {"Cookie": "fk_pair=" + token}
+        code, data, _ = self.req("GET", "/api/state", headers=hdrs)
+        self.assertEqual(code, 200)
+        self.assertTrue(data["ok"])
+        # 跨站 Origin 的写请求被拒绝
+        code, data, _ = self.req(
+            "POST", "/api/items", {"name": "牛奶"},
+            headers={**hdrs, "Origin": "http://evil.example"},
+        )
+        self.assertEqual(code, 403)
+        code, data, _ = self.req("POST", "/api/items", {"name": "牛奶"}, headers=hdrs)
+        self.assertEqual(code, 201)
+        self.assertEqual(data["data"]["name"], "牛奶")
+
+
 if __name__ == "__main__":
     unittest.main()

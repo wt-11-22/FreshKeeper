@@ -1,5 +1,5 @@
 /* FreshKeeper Service Worker：由 tools/export_web_data.py 生成，缓存应用外壳与分类图片 */
-const CACHE = "freshkeeper-shell-v5-0.4.0";
+const CACHE = "freshkeeper-shell-v6-0.5.0";
 const ASSETS = [
   "/", "/index.html", "/style.css", "/data.js",
   "/local-engine.js", "/app.js", "/manifest.webmanifest",
